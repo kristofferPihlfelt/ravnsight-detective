@@ -46,16 +46,12 @@ final class Recorder {
 		}
 
 		if ( 'plugin' === $extra['type'] ) {
+			$before = (array) get_option( \Ravnsight\Detective\Support\UpdateLog::SNAPSHOT_OPTION, array() );
 			foreach ( (array) ( $extra['plugins'] ?? array() ) as $basename ) {
-				$slug = strtok( (string) $basename, '/' );
+				$slug        = strtok( (string) $basename, '/' );
 				$new_version = $this->plugin_version( (string) $basename );
-				SignalStore::record(
-					'change.plugin_updated',
-					'info',
-					sprintf( 'Plugin updated: %s', $slug ),
-					array( 'type' => 'plugin', 'id' => $slug, 'version' => $new_version ),
-					$this->is_self( $slug ) ? array( 'self' => true ) : array()
-				);
+				$from        = (string) ( $before[ (string) $basename ] ?? '' );
+				self::record_update( 'change.plugin_updated', 'plugin', $slug, $from, $new_version, 'upgrader', $this->is_self( $slug ) );
 				if ( ! $this->is_self( $slug ) ) {
 					SignalStore::note_component_fix( $slug, 'updated', $new_version );
 				}
@@ -63,17 +59,59 @@ final class Recorder {
 		} elseif ( 'theme' === $extra['type'] ) {
 			foreach ( (array) ( $extra['themes'] ?? array() ) as $slug ) {
 				$theme_version = (string) wp_get_theme( (string) $slug )->get( 'Version' );
-				SignalStore::record(
-					'change.theme_updated',
-					'info',
-					sprintf( 'Theme updated: %s', $slug ),
-					array( 'type' => 'theme', 'id' => (string) $slug, 'version' => $theme_version )
-				);
+				self::record_update( 'change.theme_updated', 'theme', (string) $slug, '', $theme_version, 'upgrader' );
 				SignalStore::note_component_fix( (string) $slug, 'updated', $theme_version );
 			}
 		} elseif ( 'core' === $extra['type'] ) {
 			$this->on_core_updated( get_bloginfo( 'version' ) );
 		}
+	}
+
+	/**
+	 * ONE row per component for its updates, whoever noticed them (the upgrader
+	 * hook, the daily snapshot, the environment compare). The message always reads
+	 * the latest transition; context.history keeps the last 10 (from, to, at, via).
+	 * The same transition seen twice (hook + snapshot, two web nodes…) is NOT a
+	 * second update: it is skipped, so the count is the number of real updates.
+	 *
+	 * @param string $type    change.plugin_updated | change.theme_updated | change.core_updated | change.php_version | change.db_version.
+	 * @param string $ctype   plugin|theme|core|server.
+	 * @param string $slug    Component id.
+	 * @param string $from    Previous version ('' when unknown).
+	 * @param string $to      New version.
+	 * @param string $via     upgrader|outside|environment.
+	 * @param bool   $self    Our own plugin (never a suspect).
+	 * @param string $severity info|warning.
+	 */
+	public static function record_update( $type, $ctype, $slug, $from, $to, $via, $self = false, $severity = 'info' ) {
+		$labels  = array(
+			'change.plugin_updated' => 'Plugin updated: %1$s %2$s → %3$s',
+			'change.theme_updated'  => 'Theme updated: %1$s %2$s → %3$s',
+			'change.core_updated'   => 'WordPress updated: %2$s → %3$s',
+			'change.php_version'    => 'PHP version changed: %2$s → %3$s',
+			'change.db_version'     => 'Database server changed: %2$s → %3$s',
+		);
+		$message   = sprintf( $labels[ $type ] ?? '%1$s %2$s → %3$s', $slug, '' !== $from ? $from : '?', '' !== $to ? $to : '?' );
+		$component = array( 'type' => $ctype, 'id' => $slug, 'version' => $to );
+		// Identity = type + component only: "1.0 → 1.1" and "? → 1.1" are the SAME row.
+		$fp = SignalStore::fingerprint( $type, (string) ( $labels[ $type ] ?? $type ), array( 'type' => $ctype, 'id' => $slug ) );
+		$ctx       = SignalStore::context_for( $fp );
+		$history   = array_values( array_filter( (array) ( $ctx['history'] ?? array() ), 'is_array' ) );
+		$last      = end( $history );
+		if ( is_array( $last ) && (string) ( $last['to'] ?? '' ) === (string) $to && '' !== (string) $to ) {
+			// Already recorded this exact transition (the other observer saw it first).
+			if ( '' !== $from && '' === (string) ( $last['from'] ?? '' ) ) {
+				$history[ count( $history ) - 1 ]['from'] = $from; // fill in what the other path lacked
+				SignalStore::patch_context( $fp, array( 'history' => $history ) );
+			}
+			return;
+		}
+		$history[] = array( 'from' => $from, 'to' => $to, 'at' => time(), 'via' => $via );
+		$context   = array( 'via' => $via, 'history' => array_slice( $history, -10 ) );
+		if ( $self ) {
+			$context['self'] = true;
+		}
+		SignalStore::record( $type, $severity, $message, $component, $context, '', true, $fp );
 	}
 
 	/**
@@ -119,7 +157,9 @@ final class Recorder {
 	 * @param string $version New version.
 	 */
 	public function on_core_updated( $version ) {
-		SignalStore::record( 'change.core_updated', 'info', sprintf( 'WordPress core updated to %s', $version ), array( 'type' => 'core', 'id' => 'wordpress', 'version' => (string) $version ) );
+		$known = get_option( 'ravndet_environment' );
+		$from  = is_array( $known ) ? (string) ( $known['wp'] ?? '' ) : '';
+		self::record_update( 'change.core_updated', 'core', 'wordpress', $from !== (string) $version ? $from : '', (string) $version, 'upgrader' );
 	}
 
 	/**
@@ -148,6 +188,24 @@ final class Recorder {
 				'new'    => $this->printable( $value ),
 			)
 		);
+	}
+
+	/**
+	 * A PHP change is a warning when it is a DOWNGRADE or crosses a minor branch
+	 * (8.1 → 8.3 breaks plugins); a patch release is info.
+	 *
+	 * @param string $from Old version.
+	 * @param string $to   New version.
+	 * @return string
+	 */
+	public static function php_change_severity( $from, $to ) {
+		if ( '' === $from || '' === $to ) {
+			return 'info';
+		}
+		$fb = implode( '.', array_slice( explode( '.', $from ), 0, 2 ) );
+		$tb = implode( '.', array_slice( explode( '.', $to ), 0, 2 ) );
+
+		return version_compare( $to, $from, '<' ) || $fb !== $tb ? 'warning' : 'info';
 	}
 
 	/**
@@ -203,6 +261,12 @@ final class Recorder {
 	public function check_environment() {
 		global $wp_version, $wpdb;
 
+		// Only the WEB runtime counts: WP-CLI/cron may run a different PHP binary,
+		// and recording that as "PHP changed" twice a day is noise, not a change.
+		if ( 'cli' === PHP_SAPI || ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+			return;
+		}
+
 		$current = array(
 			'php' => PHP_VERSION,
 			'db'  => (string) $wpdb->db_server_info(),
@@ -220,50 +284,13 @@ final class Recorder {
 		}
 
 		if ( ( $known['php'] ?? '' ) !== $current['php'] ) {
-			SignalStore::record(
-				'change.php_version',
-				'info',
-				sprintf( 'PHP version changed: %s -> %s', $known['php'] ?? '?', $current['php'] ),
-				array(
-					'type' => 'server',
-					'id'   => 'php',
-				),
-				array(
-					'from' => (string) ( $known['php'] ?? '' ),
-					'to'   => $current['php'],
-				)
-			);
+			self::record_update( 'change.php_version', 'server', 'php', (string) ( $known['php'] ?? '' ), $current['php'], 'environment', false, self::php_change_severity( (string) ( $known['php'] ?? '' ), $current['php'] ) );
 		}
 		if ( ( $known['db'] ?? '' ) !== $current['db'] ) {
-			SignalStore::record(
-				'change.db_version',
-				'info',
-				sprintf( 'Database server changed: %s -> %s', $known['db'] ?? '?', $current['db'] ),
-				array(
-					'type' => 'server',
-					'id'   => 'database',
-				),
-				array(
-					'from' => (string) ( $known['db'] ?? '' ),
-					'to'   => $current['db'],
-				)
-			);
+			self::record_update( 'change.db_version', 'server', 'database', (string) ( $known['db'] ?? '' ), $current['db'], 'environment' );
 		}
 		if ( ( $known['wp'] ?? '' ) !== $current['wp'] ) {
-			SignalStore::record(
-				'change.core_updated',
-				'info',
-				sprintf( 'WordPress version changed: %s -> %s', $known['wp'] ?? '?', $current['wp'] ),
-				array(
-					'type'    => 'core',
-					'id'      => 'wordpress',
-					'version' => $current['wp'],
-				),
-				array(
-					'from' => (string) ( $known['wp'] ?? '' ),
-					'to'   => $current['wp'],
-				)
-			);
+			self::record_update( 'change.core_updated', 'core', 'wordpress', (string) ( $known['wp'] ?? '' ), $current['wp'], 'environment' );
 		}
 
 		update_option( 'ravndet_environment', $current, true );

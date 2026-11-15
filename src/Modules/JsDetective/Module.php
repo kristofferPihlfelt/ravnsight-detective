@@ -32,7 +32,14 @@ final class Module implements ModuleInterface {
 			function () {
 				$file = RAVNDET_PATH . 'assets/js/reporter.js';
 				wp_enqueue_script( 'ravndet-reporter', RAVNDET_URL . 'assets/js/reporter.js', array(), RAVNDET_VERSION . '-' . (string) filemtime( $file ), array( 'strategy' => 'defer' ) );
-				wp_localize_script( 'ravndet-reporter', 'ravndetReporter', array( 'endpoint' => esc_url_raw( rest_url( 'ravnsight/v1/js-error' ) ) ) );
+				wp_localize_script(
+					'ravndet-reporter',
+					'ravndetReporter',
+					array(
+						'endpoint' => esc_url_raw( rest_url( 'ravnsight/v1/js-error' ) ),
+						'nonce'    => wp_create_nonce( 'wp_rest' ),
+					)
+				);
 			}
 		);
 	}

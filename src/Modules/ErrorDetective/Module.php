@@ -27,5 +27,9 @@ final class Module implements ModuleInterface {
 	 */
 	public function boot() {
 		Handler::arm();
+		// Keep the table→plugin attribution index fresh, off the front-end hot path.
+		if ( is_admin() ) {
+			\Ravnsight\Detective\Support\TableAttributor::register_maintenance();
+		}
 	}
 }

@@ -29,6 +29,7 @@ final class Health {
 			$plugin_updates[] = array(
 				'name'       => (string) $plugin->Name, // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- WP core object.
 				'slug'       => strtok( (string) $basename, '/' ),
+				'file'       => (string) $basename,
 				'current'    => (string) $plugin->Version, // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- WP core object.
 				'new'        => (string) ( $plugin->update->new_version ?? '' ),
 				// An update that exists but has no download package is the
@@ -141,9 +142,49 @@ final class Health {
 		);
 	}
 
+	/**
+	 * Ask WordPress to refresh its update transients so a freshly-released plugin/
+	 * theme/core update is not missed in the snapshot. Throttled to once an hour to
+	 * avoid hammering wordpress.org. Pro/connected sites only (this runs when the
+	 * agent builds its cloud payload).
+	 */
+	private static function prime_update_checks() {
+		if ( get_transient( 'ravndet_update_primed' ) ) {
+			return;
+		}
+		set_transient( 'ravndet_update_primed', 1, HOUR_IN_SECONDS );
+		if ( ! function_exists( 'wp_update_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/update.php';
+		}
+		if ( function_exists( 'wp_update_plugins' ) ) {
+			wp_update_plugins();
+		}
+		if ( function_exists( 'wp_update_themes' ) ) {
+			wp_update_themes();
+		}
+		if ( function_exists( 'wp_version_check' ) ) {
+			wp_version_check();
+		}
+	}
+
+	/**
+	 * Total database size in MB (sum of data + index length), or null when
+	 * information_schema is not queryable. Cheap — a single aggregate.
+	 *
+	 * @return float|null
+	 */
+	private static function db_size_mb() {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one cheap aggregate over information_schema; cached by the ~15min heartbeat throttle.
+		$bytes = $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE(SUM(data_length + index_length), 0) FROM information_schema.TABLES WHERE table_schema = %s', $wpdb->dbname ) );
+
+		return null === $bytes ? null : round( (int) $bytes / 1048576, 1 );
+	}
+
 	public static function environment_summary() {
 		global $wpdb;
 
+		self::prime_update_checks();
 		$health  = self::overview();
 		$runtime = self::runtime();
 		$theme   = wp_get_theme();
@@ -152,7 +193,7 @@ final class Health {
 		if ( ! function_exists( 'get_plugins' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		}
-		$active = (array) get_option( 'active_plugins', array() );
+		$active = \Ravnsight\Detective\Support\PluginInventory::active_basenames();
 		$all    = get_plugins();
 
 		// Plugins not updated in a long time — measured locally: the main
@@ -185,6 +226,8 @@ final class Health {
 		foreach ( array_slice( $health['plugin_updates'], 0, 15 ) as $up ) {
 			$updates[] = array(
 				'name'       => (string) $up['name'],
+				'slug'       => (string) ( $up['slug'] ?? '' ),
+				'file'       => (string) ( $up['file'] ?? '' ),
 				'current'    => (string) $up['current'],
 				'new'        => (string) $up['new'],
 				'no_package' => ! empty( $up['no_package'] ),
@@ -194,9 +237,26 @@ final class Health {
 		foreach ( array_slice( $health['theme_updates'], 0, 5 ) as $up ) {
 			$theme_updates[] = array(
 				'name'    => (string) $up['name'],
+				'slug'    => (string) ( $up['slug'] ?? '' ),
 				'current' => (string) $up['current'],
 				'new'     => (string) $up['new'],
 			);
+		}
+
+		$backups = array();
+		if ( class_exists( '\Ravnsight\Detective\Pro\Backup\Manifest' ) ) {
+			foreach ( array_slice( \Ravnsight\Detective\Pro\Backup\Manifest::list(), 0, 15 ) as $b ) {
+				if ( 'completed' !== ( $b['status'] ?? '' ) ) {
+					continue;
+				}
+				$backups[] = array(
+					'id'         => (string) $b['id'],
+					'type'       => (string) $b['type'],
+					'reason'     => (string) ( $b['reason'] ?? 'manual' ),
+					'size'       => (int) ( $b['file_size'] ?? 0 ),
+					'created_at' => (int) ( $b['created_at'] ?? 0 ),
+				);
+			}
 		}
 
 		return array(
@@ -204,16 +264,20 @@ final class Health {
 				'version' => (string) $health['wp_version'],
 				'update'  => (string) ( $health['core_update'] ?? '' ),
 			),
+			'backups'       => $backups,
 			'php'           => array(
-				'version' => PHP_VERSION,
-				'old'     => (bool) $health['php_old'],
-				'memory'  => (string) $runtime['memory'],
-				'upload'  => (string) $runtime['upload'],
+				'version'        => PHP_VERSION,
+				'old'            => (bool) $health['php_old'],
+				'memory'         => (string) $runtime['memory'],
+				'upload'         => (string) $runtime['upload'],
+				'post'           => (string) ( $runtime['post'] ?? ini_get( 'post_max_size' ) ),
+				'max_input_vars' => (int) ini_get( 'max_input_vars' ),
 			),
 			'server'        => array(
 				'disk_free_gb' => $health['server']['disk_free_gb'],
 				'disk_low'     => (bool) $health['server']['disk_low'],
 				'db'           => (string) $wpdb->db_server_info(),
+				'db_size_mb'   => self::db_size_mb(),
 			),
 			'theme'         => array(
 				'name'    => (string) $theme->get( 'Name' ),
@@ -231,7 +295,7 @@ final class Health {
 			),
 			'debug'         => array(
 				'wp_debug'        => defined( 'WP_DEBUG' ) && WP_DEBUG,
-				'debug_display'   => defined( 'WP_DEBUG_DISPLAY' ) && WP_DEBUG_DISPLAY,
+				'debug_display'   => \Ravnsight\Detective\Investigation\Environment::debug_visible_to_visitors(),
 				'display_errors'  => (bool) $runtime['display'],
 				'disable_wp_cron' => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
 			),
@@ -249,6 +313,13 @@ final class Health {
 				'list'    => self::active_plugin_list( $active, $all ),
 			),
 			'theme_updates' => $theme_updates,
+			// Whether the site has OPTED IN to being managed remotely. The cloud reads
+			// these to gate the remote panel instead of letting a command queue then
+			// come back 'declined'. Free has no remote machinery → both stay false.
+			'remote'        => array(
+				'backup'  => (bool) get_option( 'ravndet_remote_backup', false ),
+				'updates' => (bool) get_option( 'ravndet_remote_updates', false ),
+			),
 		);
 	}
 
@@ -269,6 +340,7 @@ final class Health {
 			}
 			$list[] = array(
 				'name'    => mb_substr( (string) $all[ $basename ]['Name'], 0, 60 ),
+				'slug'    => strtok( (string) $basename, '/' ),
 				'version' => (string) ( $all[ $basename ]['Version'] ?? '' ),
 				'cat'     => in_array( strtok( (string) $basename, '/' ), $own, true ) ? 'ravnsight' : \Ravnsight\Detective\Support\StackDetector::category_of( (string) $basename ),
 			);
@@ -325,12 +397,79 @@ final class Health {
 
 		$lines[] = '';
 		$lines[] = '== Active plugins ==';
-		$active  = (array) get_option( 'active_plugins', array() );
+		$active = \Ravnsight\Detective\Support\PluginInventory::active_basenames();
 		foreach ( get_plugins() as $basename => $data ) {
 			if ( in_array( $basename, $active, true ) ) {
 				$cat  = \Ravnsight\Detective\Support\StackDetector::category_of( (string) $basename );
 				$tag  = '' !== $cat ? ' [' . $cat . ']' : '';
 				$lines[] = str_pad( substr( (string) $data['Name'], 0, 40 ), 42 ) . str_pad( (string) ( $data['Version'] ?? '' ), 12 ) . $tag;
+			}
+		}
+
+		return implode( "\n", $lines );
+	}
+
+	/**
+	 * A plain-text export of the errors Detective has recorded locally, ready to
+	 * paste into a support request. Aimed at free / not-yet-connected sites (a
+	 * connected site already streams these to Ravnsight). Unresolved first.
+	 *
+	 * @param int $limit Max rows to include.
+	 * @return string
+	 */
+	public static function errors_export( $limit = 50 ) {
+		$rows = \Ravnsight\Detective\Admin\Queries::timeline( 'error', '', 'severity' );
+
+		$lines = array(
+			'== Detected errors (Ravnsight Detective ' . RAVNDET_VERSION . ') ==',
+			'Site:      ' . home_url(),
+			'WordPress: ' . get_bloginfo( 'version' ) . ' · PHP ' . PHP_VERSION,
+			'Exported:  ' . gmdate( 'Y-m-d H:i' ) . ' UTC',
+			'',
+		);
+
+		if ( empty( $rows ) ) {
+			$lines[] = 'No errors recorded.';
+
+			return implode( "\n", $lines );
+		}
+
+		$shown = 0;
+		foreach ( $rows as $row ) {
+			if ( $shown >= (int) $limit ) {
+				$lines[] = '… (' . ( count( $rows ) - $shown ) . ' more)';
+				break;
+			}
+			++$shown;
+
+			$sev       = strtoupper( (string) $row->severity );
+			$component = (string) $row->component_id;
+			if ( '' !== $component && '' !== (string) $row->component_version ) {
+				$component .= ' ' . $row->component_version;
+			}
+			$resolved = null !== $row->resolved_detected ? ' [resolved]' : '';
+			$header   = '[' . $sev . '] ' . (string) $row->type
+				. ( '' !== $component ? ' · ' . $component : '' )
+				. ' · ×' . (int) $row->count
+				. ' · last ' . gmdate( 'Y-m-d', (int) $row->last_seen )
+				. $resolved;
+			$lines[]  = $header;
+
+			$message = trim( (string) $row->message );
+			if ( '' !== $message ) {
+				$message   = explode( "\n", $message )[0];
+				$lines[]   = '  ' . substr( $message, 0, 200 );
+			}
+
+			// The diagnosis is the point: append Detective's local "likely cause"
+			// analysis so a support request carries the reasoning, not just the raw
+			// error. Same correlator the dashboard shows — free, no connection needed.
+			$analysis = \Ravnsight\Detective\Support\Correlator::analyze( $row );
+			if ( is_array( $analysis ) && ! empty( $analysis['lines'] ) ) {
+				$lines[] = '  Likely cause (' . \Ravnsight\Detective\Support\Correlator::confidence_label( (string) $analysis['confidence'] ) . '):';
+				foreach ( $analysis['lines'] as $line ) {
+					$lines[] = '    ' . trim( (string) ( $line['sign'] ?? '' ) . ' ' . (string) ( $line['text'] ?? '' ) );
+				}
 			}
 		}
 

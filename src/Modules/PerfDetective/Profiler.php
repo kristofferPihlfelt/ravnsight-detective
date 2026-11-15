@@ -60,14 +60,63 @@ final class Profiler {
 		);
 		$context = $context + self::slow_queries();
 
+		// All slow requests dedupe into ONE signal (numbers are normalised out of the
+		// message), which keeps noise down but hides WHICH pages are slow. So we keep
+		// a rolling top-N slowest URLs in context and refresh it on every bump.
+		$context['slow_urls'] = self::track_slow_url( $uri, $duration_ms );
+
 		SignalStore::record(
 			'perf.request_slow',
 			'warning',
 			sprintf( 'Slow request: %d ms, %d database queries, %s MB memory', $duration_ms, $context['queries'], $context['memory_mb'] ),
 			array( 'type' => 'server', 'id' => 'request', 'version' => '' ),
 			$context,
-			$uri
+			$uri,
+			true // refresh context on bump so the top-N list stays current.
 		);
+	}
+
+	/** How many slowest URLs to remember. */
+	const SLOW_URL_TOP_N = 10;
+
+	/**
+	 * Record one slow hit against its URL PATH (query string dropped to avoid
+	 * churn) and return the rolling top-N slowest paths: [{path, ms, count}].
+	 * Bounded and stored in a non-autoloaded option — only touched on the rare
+	 * slow request, never on the quiet hot path.
+	 *
+	 * @param string $uri         Request URI.
+	 * @param int    $duration_ms This request's duration.
+	 * @return array<int, array{path: string, ms: int, count: int}>
+	 */
+	private static function track_slow_url( $uri, $duration_ms ) {
+		$path = (string) ( wp_parse_url( $uri, PHP_URL_PATH ) ?: '/' );
+		$path = substr( $path, 0, 191 );
+
+		$list = get_option( 'ravndet_slow_urls', array() );
+		$list = is_array( $list ) ? $list : array();
+
+		$found = false;
+		foreach ( $list as &$row ) {
+			if ( isset( $row['path'] ) && $row['path'] === $path ) {
+				$row['ms']     = max( (int) $row['ms'], (int) $duration_ms );
+				$row['count']  = (int) $row['count'] + 1;
+				$found         = true;
+				break;
+			}
+		}
+		unset( $row );
+		if ( ! $found ) {
+			$list[] = array( 'path' => $path, 'ms' => (int) $duration_ms, 'count' => 1 );
+		}
+
+		// Slowest first, keep top-N.
+		usort( $list, static fn( $a, $b ) => (int) $b['ms'] - (int) $a['ms'] );
+		$list = array_slice( $list, 0, self::SLOW_URL_TOP_N );
+
+		update_option( 'ravndet_slow_urls', $list, false );
+
+		return $list;
 	}
 
 	/**

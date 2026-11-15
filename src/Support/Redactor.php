@@ -25,14 +25,36 @@ final class Redactor {
 	public static function text( $text ) {
 		$patterns = array(
 			'/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/'  => self::MASK, // e-mail
-			'/\b(?:\d[ -]?){13,19}\b/'                          => self::MASK, // card-like
+			'/\b\d(?:[ -]?\d){12,18}\b/'                       => self::MASK, // card-like
 			'/\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b/'                => self::MASK, // IBAN-like
 			'/\b\+?\d[\d \-()]{7,}\d\b/'                        => self::MASK, // phone-like
 		);
 
-		$result = preg_replace( array_keys( $patterns ), array_values( $patterns ), $text );
+		// Dates and timestamps ("2026-12-31", "2026-12-31 (58 days)") are not phone
+		// numbers: shield them from the digit-run rules, restore them afterwards.
+		$kept = array();
+		$text = (string) preg_replace_callback(
+			'/\b\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?(?:\s*\(\d{1,4} (?:days?|dagar|hours?|timmar)\))?/u',
+			static function ( $m ) use ( &$kept ) {
+				$kept[] = $m[0];
+				return "\x1E" . ( count( $kept ) - 1 ) . "\x1E";
+			},
+			(string) $text
+		);
 
-		return null === $result ? null : self::truncate_path( $result );
+		$result = preg_replace( array_keys( $patterns ), array_values( $patterns ), $text );
+		if ( null === $result ) {
+			return null;
+		}
+		$result = (string) preg_replace_callback(
+			"/\x1E(\d+)\x1E/",
+			static function ( $m ) use ( $kept ) {
+				return $kept[ (int) $m[1] ] ?? '';
+			},
+			$result
+		);
+
+		return self::truncate_path( $result );
 	}
 
 	/**
@@ -94,6 +116,24 @@ final class Redactor {
 	 * @return string
 	 */
 	public static function truncate_path( $text ) {
-		return preg_replace( '#(?:/[^\s:]+)*/(wp-(?:content|includes|admin)/)#', '…/$1', $text );
+		$text = (string) $text;
+
+		// Standard layout (and Bedrock's core, which still lives under wp/):
+		// collapse everything in front of the wp-content|includes|admin folder.
+		$text = preg_replace( '#(?:/[^\s:]+)*/(wp-(?:content|includes|admin)/)#', '…/$1', $text );
+
+		// Non-standard content dirs (e.g. Bedrock's app/): plugins, themes and
+		// uploads sit OUTSIDE any wp-* folder, so the rule above would leave the
+		// full absolute server path exposed. Collapse using the real content-dir
+		// basename. Kept byte-identical with the drop-in fatal handler so the same
+		// fatal lands on one fingerprint, not two.
+		if ( defined( 'WP_CONTENT_DIR' ) ) {
+			$base = basename( rtrim( str_replace( '\\', '/', WP_CONTENT_DIR ), '/' ) );
+			if ( '' !== $base && 'wp-content' !== $base ) {
+				$text = preg_replace( '#(?:/[^\s:]+)*/(' . preg_quote( $base, '#' ) . '/(?:plugins|themes|mu-plugins|uploads)/)#', '…/$1', $text );
+			}
+		}
+
+		return $text;
 	}
 }

@@ -55,9 +55,13 @@ final class Dropin {
 			return new \WP_Error( 'ravndet_dropin_unwritable', __( 'wp-content is not writable.', 'ravnsight-detective' ) );
 		}
 
-		$table = $GLOBALS['wpdb']->prefix . 'ravndet_signals';
-		$code  = self::template( $table );
-		file_put_contents( self::path(), $code ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- WP_Filesystem is not reliably available for wp-content root writes from admin-post; path is fixed and content is generated, not user input.
+		// Copy the bundled, ready-to-run drop-in verbatim — Ravnsight generates no
+		// code: the signals table and our own slugs are resolved at runtime inside
+		// the drop-in. Copying a bundled file is the sanctioned way to install one.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_copy -- WP_Filesystem needs credentials not present at admin-post; copying our own bundled file to a fixed wp-content path.
+		if ( ! copy( __DIR__ . '/dropin-fatal-error-handler.php', self::path() ) ) {
+			return new \WP_Error( 'ravndet_dropin_copy', __( 'Could not write the fatal-error handler to wp-content.', 'ravnsight-detective' ) );
+		}
 
 		return true;
 	}
@@ -69,22 +73,5 @@ final class Dropin {
 		if ( 'ours' === self::status() ) {
 			wp_delete_file( self::path() );
 		}
-	}
-
-	/**
-	 * The drop-in source. Standalone on purpose: at fatal time our plugin
-	 * may be the thing that failed to load, so it depends only on core.
-	 *
-	 * @param string $table Signals table name.
-	 * @return string
-	 */
-	private static function template( $table ) {
-		$marker = self::MARKER;
-
-		$template = (string) file_get_contents( __DIR__ . '/dropin-template.tpl' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local bundled template.
-
-		$self_slugs = "array( '" . implode( "', '", array_unique( array( dirname( RAVNDET_BASENAME ), RAVNDET_SLUG, RAVNDET_SLUG . '-pro' ) ) ) . "' )";
-
-		return str_replace( array( '{{MARKER}}', '{{TABLE}}', '{{SELF_SLUGS}}' ), array( $marker, $table, $self_slugs ), $template );
 	}
 }

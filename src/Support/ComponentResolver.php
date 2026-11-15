@@ -13,6 +13,9 @@ defined( 'ABSPATH' ) || exit;
 
 final class ComponentResolver {
 
+	/** @var array<string, string> Memoised slug -> version (get_plugins scans the whole plugin dir). */
+	private static $plugin_versions = array();
+
 	/**
 	 * Resolve a file path to a component.
 	 *
@@ -51,12 +54,21 @@ final class ComponentResolver {
 	}
 
 	/**
-	 * Resolve from a debug backtrace: the first frame outside this plugin wins.
+	 * Resolve from a debug backtrace: the first PLUGIN or THEME frame wins.
+	 *
+	 * Every hook callback is dispatched through WordPress's own hook/plugin-API
+	 * plumbing (class-wp-hook.php, plugin.php), which lives in core. Returning the
+	 * first non-server frame would therefore stop at that plumbing and blame core
+	 * for every hook-fired event (e.g. a wp_mail failure, an updated_option) —
+	 * masking the plugin that actually triggered it. So we skip the plumbing,
+	 * prefer the first plugin/theme frame, and only fall back to core when the
+	 * stack genuinely has no plugin/theme in it.
 	 *
 	 * @param array $trace debug_backtrace() output.
 	 * @return array{type: string, id: string, version: string}
 	 */
 	public static function from_trace( array $trace ) {
+		$core_fallback = null;
 		foreach ( $trace as $frame ) {
 			if ( empty( $frame['file'] ) ) {
 				continue;
@@ -65,14 +77,31 @@ final class ComponentResolver {
 			if ( str_contains( $file, '/ravnsight-detective' ) ) {
 				continue; // Never attribute to ourselves.
 			}
+			if ( self::is_dispatch_plumbing( $file ) ) {
+				continue; // WordPress hook/plugin-API dispatch — not an originator.
+			}
 
 			$component = self::from_file( $file );
-			if ( 'server' !== $component['type'] ) {
-				return $component;
+			if ( 'plugin' === $component['type'] || 'theme' === $component['type'] ) {
+				return $component; // The real originator.
+			}
+			if ( 'core' === $component['type'] && null === $core_fallback ) {
+				$core_fallback = $component; // Remember, but keep looking for a plugin/theme.
 			}
 		}
 
-		return array( 'type' => 'server', 'id' => '', 'version' => '' );
+		return $core_fallback ?? array( 'type' => 'server', 'id' => '', 'version' => '' );
+	}
+
+	/**
+	 * WordPress's own hook/plugin-API dispatch files — every add_action/add_filter
+	 * callback is called through these, so they are never the originating component.
+	 *
+	 * @param string $file Normalised absolute path.
+	 * @return bool
+	 */
+	private static function is_dispatch_plumbing( $file ) {
+		return (bool) preg_match( '#/wp-includes/(class-wp-hook\.php|plugin\.php)$#', $file );
 	}
 
 	/**
@@ -100,15 +129,20 @@ final class ComponentResolver {
 	}
 
 	private static function plugin_version( $slug ) {
+		if ( array_key_exists( $slug, self::$plugin_versions ) ) {
+			return self::$plugin_versions[ $slug ];
+		}
 		if ( ! function_exists( 'get_plugins' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		}
+		$version = '';
 		foreach ( get_plugins() as $basename => $data ) {
 			if ( str_starts_with( $basename, $slug . '/' ) || $basename === $slug . '.php' ) {
-				return (string) ( $data['Version'] ?? '' );
+				$version = (string) ( $data['Version'] ?? '' );
+				break;
 			}
 		}
 
-		return '';
+		return self::$plugin_versions[ $slug ] = $version;
 	}
 }

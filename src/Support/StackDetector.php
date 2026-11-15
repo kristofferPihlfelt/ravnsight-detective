@@ -89,7 +89,7 @@ final class StackDetector {
 	 * @return array<string, string>
 	 */
 	public static function detect() {
-		$active = (array) get_option( 'active_plugins', array() );
+		$active = PluginInventory::active_basenames();
 		$out    = array();
 		foreach ( self::map() as $category => $plugins ) {
 			$out[ $category ] = '';
@@ -183,7 +183,7 @@ final class StackDetector {
 		if ( '' !== $stack['builder'] ) {
 			return $stack['builder'];
 		}
-		$active = (array) get_option( 'active_plugins', array() );
+		$active = PluginInventory::active_basenames();
 		foreach ( array( 'classic-editor/classic-editor.php', 'disable-gutenberg/disable-gutenberg.php' ) as $basename ) {
 			if ( in_array( $basename, $active, true ) ) {
 				return 'Classic Editor';

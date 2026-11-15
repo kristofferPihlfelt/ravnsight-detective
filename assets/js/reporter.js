@@ -10,8 +10,21 @@
 	var seen = {};
 	var sent = 0;
 
-	function report( message, source, line ) {
-		var key = message + '|' + source + '|' + line;
+	// The visitor's own browser extension / in-app browser — never the site.
+	function isExtension( s ) {
+		s = String( s || '' );
+		return s.indexOf( 'chrome-extension://' ) === 0 ||
+			s.indexOf( 'moz-extension://' ) === 0 ||
+			s.indexOf( 'safari-web-extension://' ) === 0 ||
+			s.indexOf( 'safari-extension://' ) === 0;
+	}
+
+	function report( message, source, line, col, stack ) {
+		// Drop errors coming from a browser extension outright — not our site's code.
+		if ( isExtension( source ) || isExtension( stack ) ) {
+			return;
+		}
+		var key = message + '|' + source + '|' + line + '|' + col;
 		if ( seen[ key ] || sent >= 5 ) {
 			return;
 		}
@@ -20,9 +33,12 @@
 		try {
 			var body = JSON.stringify( {
 				message: String( message ).slice( 0, 500 ),
-				source: String( source || '' ).slice( 0, 300 ),
+				source: String( source || '' ).split( '?' )[ 0 ].slice( 0, 300 ),
 				line: line || 0,
-				page: window.location.pathname
+				col: col || 0,
+				stack: String( stack || '' ).slice( 0, 1000 ),
+				page: window.location.pathname,
+				_wpnonce: window.ravndetReporter.nonce || ''
 			} );
 			if ( navigator.sendBeacon ) {
 				navigator.sendBeacon( window.ravndetReporter.endpoint, new Blob( [ body ], { type: 'application/json' } ) );
@@ -37,11 +53,20 @@
 
 	window.addEventListener( 'error', function ( event ) {
 		if ( event && event.message ) {
-			report( event.message, event.filename, event.lineno );
+			var stack = event.error && event.error.stack ? String( event.error.stack ) : '';
+			report( event.message, event.filename, event.lineno, event.colno, stack );
 		}
 	} );
 	window.addEventListener( 'unhandledrejection', function ( event ) {
-		var reason = event && event.reason ? ( event.reason.message || String( event.reason ) ) : 'Unhandled promise rejection';
-		report( 'Unhandled rejection: ' + reason, '', 0 );
+		var reason = '';
+		var stack = '';
+		if ( event && event.reason ) {
+			reason = event.reason.message || String( event.reason );
+			stack = event.reason.stack ? String( event.reason.stack ) : '';
+		} else {
+			reason = 'Unhandled promise rejection';
+		}
+		// Source is unknown for rejections; the server attributes from the stack/message.
+		report( 'Unhandled rejection: ' + reason, '', 0, 0, stack );
 	} );
 }() );

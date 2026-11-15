@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name:       Ravnsight Detective – Error & Change Monitoring
+ * Plugin Name:       Ravnsight Detective – Diagnose Errors & Changes
  * Plugin URI:        https://ravnsight.com/plugins/ravnsight-detective
  * Description:       See your WordPress site from the inside: PHP errors grouped and attributed to the plugin that caused them, and a timeline of every plugin, theme and core change. Local-first — sends nothing anywhere.
- * Version:           0.1.0
+ * Version:           1.3.1
  * Requires at least: 6.5
  * Requires PHP:      8.1
  * Author:            Ravnsight
@@ -12,7 +12,7 @@
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       ravnsight-detective
  *
- * Build: free (2026-08-27 08:10:41)
+ * Build: free (2026-11-09 12:28:48)
 
  * @package Ravnsight\Detective
  */
@@ -28,6 +28,30 @@ defined( 'ABSPATH' ) || exit;
 if ( defined( 'RAVNDET_VERSION' ) ) {
 	
 
+	// This copy is Free and another copy already loaded first. If that other
+	// copy is Pro, Free must step aside so Pro always wins — regardless of the
+	// order WordPress happened to load them in. Deactivate THIS free copy.
+	if ( defined( 'RAVNDET_IS_PRO' ) ) {
+		add_action(
+			'admin_init',
+			function () {
+				if ( function_exists( 'deactivate_plugins' ) ) {
+					deactivate_plugins( plugin_basename( __FILE__ ) );
+				}
+			}
+		);
+		add_action(
+			'admin_notices',
+			function () {
+				echo '<div class="notice notice-success is-dismissible"><p>';
+				esc_html_e( 'The free version of Ravnsight Detective was deactivated automatically — Ravnsight Detective Pro supersedes it and keeps all your data and settings.', 'ravnsight-detective' );
+				echo '</p></div>';
+			}
+		);
+		return;
+	}
+
+	// Otherwise this is a duplicate/leftover folder of the SAME edition.
 	add_action(
 		'admin_notices',
 		function () {
@@ -42,7 +66,7 @@ if ( defined( 'RAVNDET_VERSION' ) ) {
 /*
  * Single source of truth for version, slug and paths.
  */
-define( 'RAVNDET_VERSION', '0.1.0' );
+define( 'RAVNDET_VERSION', '1.3.1' );
 define( 'RAVNDET_SLUG', 'ravnsight-detective' );
 
 define( 'RAVNDET_PATH', plugin_dir_path( __FILE__ ) );

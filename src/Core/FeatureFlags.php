@@ -13,6 +13,9 @@ final class FeatureFlags {
 
 	const OPTION = 'ravndet_module_flags';
 
+	/** @var array<string, mixed>|null Per-request cache of the flags option. */
+	private static $flags = null;
+
 	/**
 	 * Is a module enabled? Default: yes.
 	 *
@@ -20,9 +23,12 @@ final class FeatureFlags {
 	 * @return bool
 	 */
 	public static function enabled( $key ) {
-		$flags = get_option( self::OPTION, array() );
+		if ( null === self::$flags ) {
+			$opt         = get_option( self::OPTION, array() );
+			self::$flags = is_array( $opt ) ? $opt : array();
+		}
 
-		return ! isset( $flags[ $key ] ) || (bool) $flags[ $key ];
+		return ! isset( self::$flags[ $key ] ) || (bool) self::$flags[ $key ];
 	}
 
 	/**
@@ -31,6 +37,9 @@ final class FeatureFlags {
 	 * @param array $flags key => bool.
 	 */
 	public static function save( array $flags ) {
-		update_option( self::OPTION, array_map( 'boolval', $flags ), false );
+		// Autoloaded: it is read on every request during module boot, so it should
+		// ride in alloptions, not cost a separate query on no-object-cache sites.
+		update_option( self::OPTION, array_map( 'boolval', $flags ), true );
+		self::$flags = null; // Reflect the save on the next read.
 	}
 }

@@ -123,10 +123,10 @@ final class Snapshot {
 	 */
 	private static function diff( array $old, array $new ) {
 		if ( ( $old['php'] ?? '' ) !== $new['php'] ) {
-			SignalStore::record( 'change.php_version', 'warning', sprintf( 'PHP version changed: %s → %s', $old['php'] ?? '?', $new['php'] ), array( 'type' => 'server', 'id' => 'php', 'version' => $new['php'] ) );
+			Recorder::record_update( 'change.php_version', 'server', 'php', (string) ( $old['php'] ?? '' ), (string) $new['php'], 'outside', false, Recorder::php_change_severity( (string) ( $old['php'] ?? '' ), (string) $new['php'] ) );
 		}
 		if ( ( $old['wp'] ?? '' ) !== $new['wp'] ) {
-			SignalStore::record( 'change.core_updated', 'info', sprintf( 'WordPress version changed: %s → %s', $old['wp'] ?? '?', $new['wp'] ), array( 'type' => 'core', 'id' => 'wordpress', 'version' => $new['wp'] ) );
+			Recorder::record_update( 'change.core_updated', 'core', 'wordpress', (string) ( $old['wp'] ?? '' ), (string) $new['wp'], 'outside' );
 		}
 
 		$old_plugins = (array) ( $old['plugins'] ?? array() );
@@ -135,7 +135,10 @@ final class Snapshot {
 			if ( null === $was ) {
 				SignalStore::record( 'change.plugin_installed', 'info', sprintf( 'New plugin appeared: %s %s', $slug, $info['version'] ), array( 'type' => 'plugin', 'id' => (string) $slug, 'version' => $info['version'] ) );
 			} elseif ( ( $was['version'] ?? '' ) !== $info['version'] ) {
-				SignalStore::record( 'change.plugin_updated', 'info', sprintf( 'Plugin version changed outside the upgrader: %s %s → %s', $slug, $was['version'] ?? '?', $info['version'] ), array( 'type' => 'plugin', 'id' => (string) $slug, 'version' => $info['version'] ) );
+				// The upgrader hook already recorded a normal update (record_update skips
+				// a repeated transition); what remains here is a change made OUTSIDE it —
+				// FTP, WP-CLI, the host's panel, a deploy.
+				Recorder::record_update( 'change.plugin_updated', 'plugin', (string) $slug, (string) ( $was['version'] ?? '' ), (string) $info['version'], 'outside' );
 			}
 		}
 		foreach ( array_keys( $old_plugins ) as $slug ) {

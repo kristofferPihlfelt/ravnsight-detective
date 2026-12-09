@@ -18,14 +18,13 @@ defined( 'ABSPATH' ) || exit;
 
 final class Module implements ModuleInterface {
 
-	/** Re-run the loopback probe of critical pages at most this often. */
-	const PROBE_INTERVAL = 12 * HOUR_IN_SECONDS;
-
 	public static function key() {
 		return 'http_detective';
 	}
 
 	public function boot() {
+		// The critical pages are loaded from WP-cron (PageProbe), never in a page load.
+		PageProbe::register();
 		if ( wp_doing_cron() ) {
 			return;
 		}
@@ -33,8 +32,6 @@ final class Module implements ModuleInterface {
 		add_action( 'template_redirect', array( $this, 'catch_broken_link' ), 999 );
 		// The site's own outbound calls (payments, APIs) failing.
 		add_action( 'http_api_debug', array( $this, 'catch_outbound' ), 10, 5 );
-		// Periodic loopback of the critical pages.
-		add_action( 'shutdown', array( $this, 'maybe_probe' ), 97 );
 	}
 
 	/**
@@ -56,7 +53,7 @@ final class Module implements ModuleInterface {
 		if ( '' === $referer || wp_parse_url( $referer, PHP_URL_HOST ) !== $home ) {
 			return; // No referrer, or an external one → a bot/stale bookmark, not our fault.
 		}
-		$uri      = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$uri      = \Ravnsight\Detective\Support\RequestUri::current();
 		$ref_path = LinkClassifier::path( $referer );
 		$verdict  = LinkClassifier::classify( $uri, $ref_path );
 
@@ -81,7 +78,10 @@ final class Module implements ModuleInterface {
 		$message     = $is_asset
 			? sprintf( 'Missing file: %s (referenced from this site).', $target_path )
 			: sprintf( 'Broken link: %s (linked from this site).', $target_path );
-		$fp  = SignalStore::fingerprint( 'http.broken_link', $message, array() );
+		// One row per TARGET. The message fingerprint folds every digit, so
+		// /blog/2023/guide/ and /blog/2024/guide/ shared a row that kept pointing at
+		// the first of them: the broken one was re-checked against the working one.
+		$fp  = self::link_fingerprint( $is_asset, $target_path );
 		$ctx = SignalStore::context_for( $fp );
 		$from = self::bump_map( (array) ( $ctx['from'] ?? array() ), '' !== $ref_path ? $ref_path : '/', 5 );
 		$context = array(
@@ -95,7 +95,18 @@ final class Module implements ModuleInterface {
 			}
 		}
 		$severity = 'confirmed' === $context['verified'] && ! $is_asset ? 'warning' : 'info';
-		SignalStore::record( 'http.broken_link', $severity, $message, array(), $context, $uri, true );
+		SignalStore::record( 'http.broken_link', $severity, $message, array(), $context, $uri, true, $fp );
+	}
+
+	/**
+	 * The identity of a broken-link row: its kind and its exact target path.
+	 *
+	 * @param bool   $is_asset    A missing file rather than a page.
+	 * @param string $target_path Target path.
+	 * @return string
+	 */
+	public static function link_fingerprint( $is_asset, $target_path ) {
+		return substr( hash( 'sha256', 'http.broken_link|' . ( $is_asset ? 'asset' : 'link' ) . '|' . (string) $target_path ), 0, 40 );
 	}
 
 	/**
@@ -131,6 +142,22 @@ final class Module implements ModuleInterface {
 	}
 
 	/**
+	 * Why an outbound request counts as failed, or '' when it does not: a transport
+	 * error, or a 5xx answer. Pure, so it can be tested without WordPress.
+	 *
+	 * @param string $error  Transport error message ('' when there was an answer).
+	 * @param int    $status HTTP status of the answer.
+	 * @return string
+	 */
+	public static function outbound_failure( $error, $status ) {
+		if ( '' !== (string) $error ) {
+			return (string) $error;
+		}
+
+		return (int) $status >= 500 ? 'HTTP ' . (int) $status : '';
+	}
+
+	/**
 	 * After any wp_remote_* request: record genuine failures to EXTERNAL hosts.
 	 *
 	 * @param mixed  $response HTTP response or WP_Error.
@@ -149,15 +176,13 @@ final class Module implements ModuleInterface {
 			return; // Internal, loopback, or our own cloud — not the site's third-party calls.
 		}
 
-		$detail = '';
-		if ( is_wp_error( $response ) ) {
-			$detail = $response->get_error_message();
-		} else {
-			$code = (int) wp_remote_retrieve_response_code( $response );
-			if ( $code >= 500 || 0 === $code ) {
-				$detail = 'HTTP ' . $code;
-			}
+		// A non-blocking request (an async webhook or tracker) has no answer to read:
+		// WordPress reports it with an empty response, which is not a failure.
+		if ( isset( $args['blocking'] ) && ! $args['blocking'] ) {
+			return;
 		}
+
+		$detail = self::outbound_failure( is_wp_error( $response ) ? $response->get_error_message() : '', is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response ) );
 		if ( '' === $detail ) {
 			return; // Succeeded.
 		}
@@ -207,117 +232,5 @@ final class Module implements ModuleInterface {
 			}
 		}
 		return false;
-	}
-
-	/** Loopback the critical pages, throttled, only carried by an admin request. */
-	public function maybe_probe() {
-		if ( ! is_user_logged_in() || ! \Ravnsight\Detective\Core\Schedule::due( 'http', self::PROBE_INTERVAL ) ) {
-			return;
-		}
-
-		foreach ( $this->critical_targets() as $label => $url ) {
-			$resp = wp_remote_get(
-				$url,
-				array(
-					'timeout'     => 15,
-					'redirection' => 5,
-					'sslverify'   => apply_filters( 'ravndet_sslverify', true ),
-					'headers'     => array( 'X-Ravnsight-Probe' => '1', 'Cache-Control' => 'no-cache' ),
-				)
-			);
-
-			if ( is_wp_error( $resp ) ) {
-				$msg  = $resp->get_error_message();
-				$loop = false !== stripos( $msg, 'redirect' );
-				SignalStore::record(
-					$loop ? 'http.redirect_loop' : 'http.critical_page_down',
-					'critical',
-					$loop
-						? sprintf( 'The %s page redirects in a loop (too many redirects).', $label )
-						: sprintf( 'The %s page could not be loaded: %s.', $label, $msg ),
-					array( 'type' => 'core', 'id' => $label ),
-					array(),
-					(string) wp_parse_url( $url, PHP_URL_PATH )
-				);
-				continue;
-			}
-
-			$code = (int) wp_remote_retrieve_response_code( $resp );
-			$body = (string) wp_remote_retrieve_body( $resp );
-
-			if ( $code >= 500 || 0 === $code ) {
-				SignalStore::record(
-					'http.critical_page_down',
-					'critical',
-					sprintf( 'The %s page returned HTTP %d.', $label, $code ),
-					array( 'type' => 'core', 'id' => $label ),
-					array(),
-					(string) wp_parse_url( $url, PHP_URL_PATH )
-				);
-				continue;
-			}
-			if ( 200 === $code && '' === trim( wp_strip_all_tags( $body ) ) ) {
-				SignalStore::record(
-					'http.critical_page_down',
-					'critical',
-					sprintf( 'The %s page rendered blank (200 but no content) — a fatal is usually being swallowed.', $label ),
-					array( 'type' => 'core', 'id' => $label ),
-					array(),
-					(string) wp_parse_url( $url, PHP_URL_PATH )
-				);
-				continue;
-			}
-
-			// Mixed content: an HTTPS page that pulls active http:// assets. List the
-			// actual URLs and attribute them to the plugin/theme that ships them.
-			if ( 0 === strpos( $url, 'https://' ) ) {
-				$mc = \Ravnsight\Detective\Support\MixedContentScanner::scan( $body, 10 );
-				if ( $mc['count'] > 0 ) {
-					$component = '' !== $mc['component']['type']
-						? array(
-							'type'    => $mc['component']['type'],
-							'id'      => $mc['component']['id'],
-							'version' => \Ravnsight\Detective\Support\ComponentResolver::current_version( $mc['component']['id'] ),
-						)
-						: array( 'type' => 'core', 'id' => $label );
-					SignalStore::record(
-						'config.mixed_content',
-						'warning',
-						sprintf( 'The %s page loads %d resource(s) over insecure http:// on an https page — browsers block them and the padlock breaks.', $label, $mc['count'] ),
-						$component,
-						array( 'count' => $mc['count'], 'urls' => $mc['urls'] ),
-						(string) wp_parse_url( $url, PHP_URL_PATH )
-					);
-				}
-			}
-		}
-	}
-
-	/**
-	 * The pages worth loading: the front page, and — with WooCommerce — the
-	 * shop, cart, checkout and account pages (where breakage costs money).
-	 *
-	 * @return array<string, string>
-	 */
-	private function critical_targets() {
-		$t = array( 'home' => home_url( '/' ) );
-		if ( function_exists( 'wc_get_page_permalink' ) ) {
-			foreach ( array( 'shop', 'cart', 'checkout', 'myaccount' ) as $wc ) {
-				$link = wc_get_page_permalink( $wc );
-				if ( $link ) {
-					$t[ $wc ] = $link;
-				}
-			}
-		}
-		$seen = array();
-		$out  = array();
-		foreach ( $t as $label => $url ) {
-			if ( '' !== (string) $url && ! isset( $seen[ $url ] ) ) {
-				$seen[ $url ] = true;
-				$out[ $label ] = $url;
-			}
-		}
-
-		return $out;
 	}
 }

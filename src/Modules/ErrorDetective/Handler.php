@@ -34,7 +34,34 @@ final class Handler {
 	/**
 	 * Register the chained handler and the fatal catcher.
 	 */
+	/** What PHP 8 leaves switched on under the @ operator: the site's level AND these bits. */
+	const FATAL_MASK = E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR | E_PARSE;
+
+	/** @var int The site's own error_reporting level, as last seen outside an @. */
+	private static $base_level = E_ALL;
+
+	/**
+	 * Whether an error arrived under the @ operator. Under @, PHP 8 sets the level to
+	 * (the site's level & FATAL_MASK), which equals the bare mask only when the site
+	 * runs with the default level. So the test is against the site's own level:
+	 * suppressed when the level has dropped to its fatal bits from something wider.
+	 * A site whose own level already is fatal-only (or 0) cannot be told apart from
+	 * an @: there the error is recorded, since recording is independent of the level.
+	 *
+	 * @param int $level Current error_reporting().
+	 * @param int $base  The site's own level.
+	 * @return bool
+	 */
+	public static function is_suppressed( $level, $base ) {
+		if ( 0 !== ( (int) $level & ~self::FATAL_MASK ) ) {
+			return false;
+		}
+
+		return (int) $level === ( (int) $base & self::FATAL_MASK ) && (int) $base !== (int) $level;
+	}
+
 	public static function arm() {
+		self::$base_level = error_reporting(); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.prevent_path_disclosure_error_reporting, PluginCheck.CodeAnalysis.PHPErrorReporting.DirectErrorReportingCall -- read only.
 		self::$previous = set_error_handler( array( self::class, 'on_error' ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- error observation IS the product; the previous handler is always delegated to, site behaviour is unchanged.
 		register_shutdown_function( array( self::class, 'on_shutdown' ) );
 	}
@@ -57,7 +84,11 @@ final class Handler {
 		 * thing honoured is the @ operator (PHP 8 sets error_reporting to
 		 * exactly the fatal-only mask during suppression).
 		 */
-		$suppressed = 0 === error_reporting() || ( E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR | E_PARSE ) === error_reporting(); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.prevent_path_disclosure_error_reporting, PluginCheck.CodeAnalysis.PHPErrorReporting.DirectErrorReportingCall -- READ-ONLY check for @-suppression; nothing is changed.
+		$level = error_reporting(); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.prevent_path_disclosure_error_reporting, PluginCheck.CodeAnalysis.PHPErrorReporting.DirectErrorReportingCall -- READ-ONLY check for @-suppression; nothing is changed.
+		if ( 0 !== ( $level & ~self::FATAL_MASK ) ) {
+			self::$base_level = $level; // a level with more than the fatal bits is the site's own level.
+		}
+		$suppressed = self::is_suppressed( $level, self::$base_level );
 		if ( ! self::$recording && ! $suppressed ) {
 			self::$recording = true;
 			try {
@@ -100,6 +131,11 @@ final class Handler {
 			return;
 		}
 		if ( self::$recording ) {
+			return;
+		}
+		// The fatal-error drop-in runs first (WordPress registers it before plugins
+		// load) and has already stored this fatal: do not count it a second time.
+		if ( ! empty( $GLOBALS['ravndet_fatal_recorded'] ) ) {
 			return;
 		}
 		self::$recording = true;
@@ -179,7 +215,7 @@ final class Handler {
 			return '';
 		}
 
-		$uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only diagnostic scope, redacted before storage.
+		$uri = \Ravnsight\Detective\Support\RequestUri::current();
 
 		return SignalStore::record(
 			$type,

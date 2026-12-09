@@ -46,10 +46,10 @@ $ravndet_size = static function ( $bytes ) {
 				} elseif ( 'rollback_failed' === $rs_status ) {
 					esc_html_e( 'The restore failed AND the automatic rollback failed. Restore the "restore point" backup below manually, or import it via your host.', 'ravnsight-detective' );
 				} else {
-					esc_html_e( 'The restore failed. Restore the "restore point" backup below to return to the state before it.', 'ravnsight-detective' );
+					esc_html_e( 'The restore was stopped before anything on the site was changed. The site is exactly as it was.', 'ravnsight-detective' );
 				}
 				if ( ! empty( $ravndet_rs['error'] ) ) {
-					echo ' <span class="description">(' . esc_html( $ravndet_rs['error'] ) . ')</span>';
+					echo ' <span class="description">(' . esc_html( \Ravnsight\Detective\Pro\Backup\Messages::translate( $ravndet_rs['error'] ) ) . ')</span>';
 				}
 				?>
 			</p>
@@ -97,17 +97,18 @@ $ravndet_size = static function ( $bytes ) {
 			<?php foreach ( $ravndet_status['backups'] as $b ) : ?>
 				<tr>
 					<td><?php echo esc_html( gmdate( 'Y-m-d H:i', (int) $b['created_at'] ) ); ?></td>
-					<td><?php echo esc_html( $b['type'] ); ?><?php
+					<td><?php echo esc_html( \Ravnsight\Detective\Pro\Backup\Messages::type_label( (string) $b['type'] ) ); ?><?php
 						$r = $b['reason'] ?? '';
 						if ( 'auto_update' === $r ) { echo ' <span class="description">(' . esc_html__( 'auto', 'ravnsight-detective' ) . ')</span>'; }
 						elseif ( 'restore_point' === $r ) { echo ' <span class="description">(' . esc_html__( 'restore point', 'ravnsight-detective' ) . ')</span>'; }
+						elseif ( 'found' === $r ) { echo ' <span class="description">(' . esc_html__( 'found on disk', 'ravnsight-detective' ) . ')</span>'; }
 						?></td>
 					<td><?php echo esc_html( $ravndet_size( $b['file_size'] ?? 0 ) ); ?></td>
 					<td>
 						<?php if ( 'completed' === $b['status'] ) : ?>
 							<span style="color:#008a20">✓ <?php esc_html_e( 'Ready', 'ravnsight-detective' ); ?></span>
 						<?php elseif ( 'failed' === $b['status'] ) : ?>
-							<span style="color:#d63638" title="<?php echo esc_attr( $b['error'] ?? '' ); ?>">✕ <?php esc_html_e( 'Failed', 'ravnsight-detective' ); ?></span>
+							<span style="color:#d63638" title="<?php echo esc_attr( \Ravnsight\Detective\Pro\Backup\Messages::translate( (string) ( $b['error'] ?? '' ) ) ); ?>">✕ <?php esc_html_e( 'Failed', 'ravnsight-detective' ); ?></span>
 						<?php else : ?>
 							<?php echo (int) round( 100 * ( (int) $b['chunks_completed'] ) / max( 1, (int) $b['chunks_total'] ) ); ?>%
 						<?php endif; ?>
@@ -129,5 +130,11 @@ $ravndet_size = static function ( $bytes ) {
 		</tbody>
 	</table>
 	<p class="description"><?php esc_html_e( 'Restoring reinstates the database and plugin/theme files from the backup. A restore point of the current database is taken first, so a failed restore can be undone. Restore never runs by itself.', 'ravnsight-detective' ); ?></p>
+	<p class="description"><?php esc_html_e( 'A restore puts back what the backup holds and removes nothing else: database tables and files that were added after the backup was made are left in place.', 'ravnsight-detective' ); ?></p>
+	<p class="description"><?php esc_html_e( 'Users and passwords go back to what they were when the backup was made. You stay logged in if your account and password are the same in the backup; otherwise log in again with the password you had then.', 'ravnsight-detective' ); ?></p>
+	<?php if ( is_multisite() ) : ?>
+		<p class="description"><?php esc_html_e( 'On a network, a backup holds this site only: its own database tables, and on the main site also the tables the network shares (users and the list of sites). Plugin and theme files are shared by every site of the network, so restoring a full backup puts them back for all of them.', 'ravnsight-detective' ); ?></p>
+	<?php endif; ?>
+	<p class="description"><?php esc_html_e( 'The three newest backups of each kind are kept: the ones you make, the ones made automatically (before an update or a restore), and files found on disk.', 'ravnsight-detective' ); ?></p>
 </div>
 

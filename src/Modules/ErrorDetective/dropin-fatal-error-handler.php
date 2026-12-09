@@ -63,7 +63,8 @@ class Ravnsight_Detective_Fatal_Handler extends WP_Fatal_Error_Handler {
 				// Sanitize the request URI up front (the recorder runs inside the
 				// try/catch above, so if a very early fatal means WP sanitizers are
 				// not yet loaded, it simply falls back to parent::handle()).
-				$raw_uri      = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+				// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- cleaned on this line by the same rule as Support\RequestUri::clean(); sanitize_text_field() would strip every percent-encoded byte.
+				$raw_uri      = isset( $_SERVER['REQUEST_URI'] ) ? substr( (string) preg_replace( '/[\x00-\x20\x7F<>"\'`\\\\]/', '', (string) wp_unslash( $_SERVER['REQUEST_URI'] ) ), 0, 2000 ) : '';
 				$req_redacted = '' !== $raw_uri ? substr( preg_replace( '/=([^&#]*)/', '=[redacted]', $raw_uri ), 0, 128 ) : null;
 				$req_local    = '' !== $raw_uri ? substr( $raw_uri, 0, 191 ) : null;
 				$iso     = empty( $GLOBALS['ravnsight_isolation_active'] ) ? 0 : 1;
@@ -93,6 +94,8 @@ class Ravnsight_Detective_Fatal_Handler extends WP_Fatal_Error_Handler {
 					$req_redacted,
 					$req_local
 				) );
+				// Tell the plugin's own shutdown handler, which runs after this one.
+				$GLOBALS['ravndet_fatal_recorded'] = true;
 			}
 		} catch ( \Throwable $t ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch -- the recorder must never interfere with fatal handling.
 			// The recorder must never interfere with fatal handling.

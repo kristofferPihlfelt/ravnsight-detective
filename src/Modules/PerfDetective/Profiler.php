@@ -52,7 +52,7 @@ final class Profiler {
 		}
 
 		global $wpdb;
-		$uri     = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- diagnostic scope, redacted in SignalStore.
+		$uri     = \Ravnsight\Detective\Support\RequestUri::current();
 		$context = array(
 			'duration_ms' => $duration_ms,
 			'queries'     => (int) ( $wpdb->num_queries ?? 0 ),

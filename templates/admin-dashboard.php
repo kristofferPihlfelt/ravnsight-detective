@@ -236,7 +236,18 @@ defined( 'ABSPATH' ) || exit;
 	// a Pro-connected install.
 	$ravndet_ai_resp = isset( $ravndet_ai ) ? (array) $ravndet_ai : array();
 	$ravndet_ai_s    = (array) ( $ravndet_ai_resp['summary'] ?? array() );
-	if ( ! empty( $ravndet_ai_resp ) && ! empty( $ravndet_ai_resp['available'] ?? true ) ) :
+	if ( ! empty( $ravndet_ai_resp['refused'] ) ) :
+		// The platform refused this site: say why instead of an empty or failing box.
+		?>
+		<h2 id="ravndet-ai" class="ravndet-h2"><?php esc_html_e( 'Ravnsight AI analysis', 'ravnsight-detective' ); ?></h2>
+		<div style="border:1px solid #dcdcde;border-radius:10px;background:#fff;padding:20px 22px;max-width:860px">
+			<p style="margin:0;font-size:14px;line-height:1.6;color:#3c434a">
+				<?php esc_html_e( 'The AI analysis needs an active Pro licence. Pro is not active on the Ravnsight account this site is connected to, so no analysis can be made right now.', 'ravnsight-detective' ); ?>
+				<a href="<?php echo esc_url( ravndet_url( 'connection' ) ); ?>"><?php esc_html_e( 'See the connection', 'ravnsight-detective' ); ?></a>
+			</p>
+		</div>
+		<?php
+	elseif ( ! empty( $ravndet_ai_resp ) && ! empty( $ravndet_ai_resp['available'] ?? true ) ) :
 		$ravndet_ai_conf = array(
 			'confirmed' => array( '#4a2f7a', '#f3effc' ),
 			'high'      => array( '#0a6b2e', '#eef7f0' ),

@@ -32,12 +32,18 @@ final class Module implements ModuleInterface {
 			function () {
 				$file = RAVNDET_PATH . 'assets/js/reporter.js';
 				wp_enqueue_script( 'ravndet-reporter', RAVNDET_URL . 'assets/js/reporter.js', array(), RAVNDET_VERSION . '-' . (string) filemtime( $file ), array( 'strategy' => 'defer' ) );
+				// The nonce goes in the ADDRESS as well as in the body. sendBeacon cannot set
+				// a header, and WordPress only looks for a REST nonce in the address or a
+				// header: with it in the body alone, a logged-in visitor was treated as
+				// logged out, the nonce (made for that user) then failed, and no JavaScript
+				// error from an administrator, customer or member was ever stored.
+				$nonce = wp_create_nonce( 'wp_rest' );
 				wp_localize_script(
 					'ravndet-reporter',
 					'ravndetReporter',
 					array(
-						'endpoint' => esc_url_raw( rest_url( 'ravnsight/v1/js-error' ) ),
-						'nonce'    => wp_create_nonce( 'wp_rest' ),
+						'endpoint' => esc_url_raw( add_query_arg( '_wpnonce', $nonce, rest_url( 'ravnsight/v1/js-error' ) ) ),
+						'nonce'    => $nonce,
 					)
 				);
 			}

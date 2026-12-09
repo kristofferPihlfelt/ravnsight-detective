@@ -67,6 +67,26 @@ final class Dropin {
 	}
 
 	/**
+	 * The drop-in is a COPY in wp-content, so a plugin update does not change it by
+	 * itself. Once per plugin version, replace our installed copy when it differs
+	 * from the bundled one (never a foreign file, never when none is installed).
+	 */
+	public static function refresh_if_outdated() {
+		if ( RAVNDET_VERSION === get_option( 'ravndet_dropin_synced' ) ) {
+			return;
+		}
+		update_option( 'ravndet_dropin_synced', RAVNDET_VERSION, true );
+		if ( 'ours' !== self::status() || ! wp_is_writable( self::path() ) ) {
+			return;
+		}
+		$bundled = __DIR__ . '/dropin-fatal-error-handler.php';
+		if ( md5_file( $bundled ) !== md5_file( self::path() ) ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_copy -- same sanctioned copy of our own bundled file as install().
+			copy( $bundled, self::path() );
+		}
+	}
+
+	/**
 	 * Remove OUR drop-in (never a foreign one).
 	 */
 	public static function uninstall() {

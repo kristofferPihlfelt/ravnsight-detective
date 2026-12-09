@@ -170,8 +170,6 @@ final class Module implements ModuleInterface {
 		if ( ! file_exists( WP_CONTENT_DIR . '/object-cache.php' ) ) {
 			return; // No persistent cache configured — nothing to break.
 		}
-		// The dropin is installed but WordPress is not using an external cache:
-		// the backend (Redis/Memcached) is down or misconfigured.
 		if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() ) {
 			// Confirm a round-trip actually works.
 			$probe = 'ravndet_probe_' . wp_generate_password( 6, false );
@@ -181,6 +179,19 @@ final class Module implements ModuleInterface {
 
 				return; // Cache works.
 			}
+		} else {
+			// The drop-in is there but WordPress is not using an external cache. That
+			// is NOT proof of a dead backend: several cache plugins leave their drop-in
+			// in place when the object cache is switched off in their settings. Say
+			// what is seen, as information, and let the owner tell which it is.
+			SignalStore::touch(
+				'config.object_cache_down',
+				'info',
+				'An object cache drop-in (object-cache.php) is installed but not in use. If the object cache was switched off on purpose in a cache plugin this is fine; if it should be on, its backend (Redis/Memcached) is not connected.',
+				array( 'type' => 'server', 'id' => 'object-cache' )
+			);
+
+			return;
 		}
 		SignalStore::touch(
 			'config.object_cache_down',

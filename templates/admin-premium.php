@@ -23,6 +23,8 @@ $card = 'background:#fff;border:1px solid #dcdcde;border-radius:8px;padding:20px
 		<?php esc_html_e( 'You already have a serious diagnostics toolkit for free — it finds the problem, proves the cause with a safe one-click test, and hands you a ready-to-send diagnosis, all locally. Pro adds the outside view, alerts that reach you before customers do, and hands-off fixing.', 'ravnsight-detective' ); ?>
 	</p>
 
+	<p style="max-width:780px;font-size:15px"><strong><?php esc_html_e( 'A new Ravnsight account gets everything in Pro for 14 days, without a card.', 'ravnsight-detective' ); ?></strong> <?php esc_html_e( 'After that the account continues on the free plan and nothing is deleted. You can connect this site during the trial with the Pro plugin from your account.', 'ravnsight-detective' ); ?></p>
+
 	<p style="margin:18px 0 26px">
 		<a class="button button-primary button-hero" href="<?php echo esc_url( $ravndet_pricing ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'See Pro plans & pricing', 'ravnsight-detective' ); ?></a>
 		<a class="button button-hero" href="<?php echo esc_url( $ravndet_more ); ?>" target="_blank" rel="noopener" style="margin-left:8px"><?php esc_html_e( 'See everything Ravnsight does', 'ravnsight-detective' ); ?></a>
@@ -64,7 +66,7 @@ $card = 'background:#fff;border:1px solid #dcdcde;border-radius:8px;padding:20px
 		<div style="<?php echo esc_attr( $card ); ?>">
 			<h2 style="margin-top:0"><?php esc_html_e( 'Fix it safely — Pro plugin tools', 'ravnsight-detective' ); ?></h2>
 			<ul class="ravndet-feature-list">
-				<li><?php esc_html_e( 'Supervised updates of plugins, themes and WordPress core — archived first, watched for new errors, and rolled back automatically if an update breaks the site.', 'ravnsight-detective' ); ?></li>
+				<li><?php esc_html_e( 'Supervised updates of plugins, themes and WordPress core — the previous files are archived first, the site is watched for new errors afterwards, and you can go back with one click. An update sent from Ravnsight that ends in a fatal error is put back at once.', 'ravnsight-detective' ); ?></li>
 				<li><?php esc_html_e( 'On-site backup & restore before you change anything, with a restore point taken automatically before every update.', 'ravnsight-detective' ); ?></li>
 				<li><?php esc_html_e( 'Known-vulnerability detection for your installed plugins, themes and core.', 'ravnsight-detective' ); ?></li>
 				<li><?php esc_html_e( 'Automatic updates for the Pro plugin, delivered from Ravnsight.', 'ravnsight-detective' ); ?></li>
@@ -74,14 +76,14 @@ $card = 'background:#fff;border:1px solid #dcdcde;border-radius:8px;padding:20px
 		<div style="<?php echo esc_attr( $card ); ?>">
 			<h2 style="margin-top:0"><?php esc_html_e( 'The whole picture — connect to Ravnsight', 'ravnsight-detective' ); ?></h2>
 			<ul class="ravndet-feature-list">
-				<li><?php esc_html_e( 'Outside-in correlation: the platform catches the outage from outside and Detective ties it to the exact internal change or error that caused it — the external half the site can never see on its own.', 'ravnsight-detective' ); ?></li>
+				<li><?php esc_html_e( 'Outside-in correlation: the platform catches the outage from outside and Detective lines it up with the internal changes and errors recorded at the same time — the external half the site can never see on its own.', 'ravnsight-detective' ); ?></li>
 				<li><?php esc_html_e( 'Run backups and safe updates remotely from the Ravnsight dashboard — you often do not even need to log in to wp-admin.', 'ravnsight-detective' ); ?></li>
 				<li><?php esc_html_e( 'See the process live from the platform: what was updated, whether new errors appeared, and one-click rollback.', 'ravnsight-detective' ); ?></li>
 			</ul>
 		</div>
 
 		<div style="<?php echo esc_attr( $card ); ?>">
-			<h2 style="margin-top:0"><?php esc_html_e( 'For agencies & partners', 'ravnsight-detective' ); ?></h2>
+			<h2 style="margin-top:0"><?php esc_html_e( 'For agencies', 'ravnsight-detective' ); ?></h2>
 			<ul class="ravndet-feature-list">
 				<li><?php esc_html_e( 'All your client sites in one place, each with its own health, alerts and encrypted login vault.', 'ravnsight-detective' ); ?></li>
 				<li><?php esc_html_e( 'Turn a detected problem into a paid job for your clients — every client site, its health and its login vault in one place, so you fix it and bill it your way.', 'ravnsight-detective' ); ?></li>

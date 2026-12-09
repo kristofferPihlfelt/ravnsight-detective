@@ -26,30 +26,47 @@
 			document.getElementById( 'ravndet-bk-bar' ).style.width = pct + '%';
 			document.getElementById( 'ravndet-bk-label' ).textContent = d.backingUp + ' ' + pct + '%';
 		} else if ( rs ) {
+			var phase = ( d.phases || {} )[ rs.phase ] || '';
+			var rpct = Math.max( 1, Math.min( 99, parseInt( rs.progress, 10 ) || 1 ) );
 			prog.style.display = 'block';
-			document.getElementById( 'ravndet-bk-bar' ).style.width = '50%';
-			document.getElementById( 'ravndet-bk-label' ).textContent = ( rs.is_rollback ? d.rollingBack : d.restoring ) + ' (' + ( rs.phase || '' ) + ')';
+			document.getElementById( 'ravndet-bk-bar' ).style.width = rpct + '%';
+			document.getElementById( 'ravndet-bk-label' ).textContent = ( rs.is_rollback ? d.rollingBack : d.restoring ) + ' ' + rpct + '%' + ( phase ? ' (' + phase + ')' : '' );
 		}
 		if ( ! bk && ! rs && polling ) { location.reload(); }
 	}
 
-	function loop() {
+	// The polling stopped without a result. During a restore that is nearly always
+	// the login: it was newer than the backup, or the password is another one there.
+	// It used to stop without a word, on a bar that stood still.
+	function stopped( restoring ) {
+		polling = false;
+		document.getElementById( 'ravndet-bk-bar' ).style.width = '0';
+		document.getElementById( 'ravndet-bk-label' ).textContent = restoring ? d.lostSession : d.error;
+	}
+
+	function show() {
+		var prog = document.getElementById( 'ravndet-bk-progress' );
+		prog.style.display = 'block';
+		if ( prog.scrollIntoView ) { prog.scrollIntoView( { block: 'center' } ); }
+	}
+
+	function loop( restoring ) {
 		post( 'ravndet_backup_tick' ).then( function ( res ) {
-			if ( ! res || ! res.success ) { return; }
+			if ( ! res || ! res.success ) { stopped( restoring ); return; }
 			render( res.data );
 			if ( activeBackup( res.data ) || ( res.data.restore && res.data.restore.status === 'in_progress' ) ) {
-				setTimeout( loop, 1200 );
+				setTimeout( function () { loop( restoring ); }, 1200 );
 			} else { polling = false; location.reload(); }
-		} );
+		} ).catch( function () { stopped( restoring ); } );
 	}
 
 	function start( type ) {
 		polling = true;
-		document.getElementById( 'ravndet-bk-progress' ).style.display = 'block';
+		show();
 		post( 'ravndet_backup_start', { type: type } ).then( function ( res ) {
-			if ( ! res.success ) { alert( res.data && res.data.message || 'Error' ); polling = false; return; }
-			render( res.data ); loop();
-		} );
+			if ( ! res.success ) { alert( res.data && res.data.message || d.error ); polling = false; return; }
+			render( res.data ); loop( false );
+		} ).catch( function () { stopped( false ); } );
 	}
 
 	var f = document.getElementById( 'ravndet-bk-full' );
@@ -60,11 +77,12 @@
 		btn.addEventListener( 'click', function () {
 			if ( ! confirm( d.restoreConfirm ) ) { return; }
 			polling = true;
-			document.getElementById( 'ravndet-bk-progress' ).style.display = 'block';
+			show();
+			document.getElementById( 'ravndet-bk-label' ).textContent = d.restoring;
 			post( 'ravndet_restore_start', { backup_id: btn.getAttribute( 'data-id' ) } ).then( function ( res ) {
-				if ( ! res.success ) { alert( res.data && res.data.message || 'Error' ); polling = false; return; }
-				render( res.data ); loop();
-			} );
+				if ( ! res.success ) { alert( res.data && res.data.message || d.error ); polling = false; return; }
+				render( res.data ); loop( true );
+			} ).catch( function () { stopped( true ); } );
 		} );
 	} );
 } )();

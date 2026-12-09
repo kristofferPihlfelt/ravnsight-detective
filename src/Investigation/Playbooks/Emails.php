@@ -76,7 +76,7 @@ final class Emails extends AbstractPlaybook {
 		foreach ( array_slice( $failures, 0, self::MAX_FAILURES ) as $f ) {
 			$ctx     = self::context_of( $f );
 			$domains = array_filter( array_map( 'strval', (array) ( $ctx['to_domains'] ?? array() ) ) );
-			$subject = (string) ( $ctx['subject'] ?? '' );
+			$subject = (string) ( $ctx['local']['subject'] ?? $ctx['subject'] ?? '' ); // `local` from 1.3.2; rows stored before it have `subject`.
 			$sender  = trim( (string) $f->component_id );
 			$bits    = array();
 			if ( array() !== $domains ) {

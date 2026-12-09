@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       Ravnsight Detective – Diagnose Errors & Changes
  * Plugin URI:        https://ravnsight.com/plugins/ravnsight-detective
- * Description:       See your WordPress site from the inside: PHP errors grouped and attributed to the plugin that caused them, and a timeline of every plugin, theme and core change. Local-first — sends nothing anywhere.
- * Version:           1.3.1
+ * Description:       See your WordPress site from the inside: PHP errors grouped and attributed to the plugin they come from, and a timeline of every plugin, theme and core change. Local-first — sends nothing anywhere.
+ * Version:           1.3.2
  * Requires at least: 6.5
  * Requires PHP:      8.1
  * Author:            Ravnsight
@@ -12,7 +12,7 @@
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       ravnsight-detective
  *
- * Build: free (2026-11-09 12:28:48)
+ * Build: free (2026-12-09 08:19:07)
 
  * @package Ravnsight\Detective
  */
@@ -66,7 +66,7 @@ if ( defined( 'RAVNDET_VERSION' ) ) {
 /*
  * Single source of truth for version, slug and paths.
  */
-define( 'RAVNDET_VERSION', '1.3.1' );
+define( 'RAVNDET_VERSION', '1.3.2' );
 define( 'RAVNDET_SLUG', 'ravnsight-detective' );
 
 define( 'RAVNDET_PATH', plugin_dir_path( __FILE__ ) );

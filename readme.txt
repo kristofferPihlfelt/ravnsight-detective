@@ -2,9 +2,9 @@
 Contributors: pihlfelt
 Tags: error monitoring, debug, troubleshooting, change tracking, woocommerce
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.3.1
+Stable tag: 1.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,7 +14,7 @@ Site broke after an update? See the PHP error, the plugin behind it, and every c
 
 When a WordPress site breaks, the question is never just "what is the error?" — it is "**what changed right before it started?**". Ravnsight Detective answers both, locally, on your own site:
 
-* **Error Detective** — catches PHP warnings, deprecations and fatal errors, groups identical errors into one row (a hundred thousand repeats is one line, not a flooded log), and attributes each one to the **plugin, theme or core** that caused it.
+* **Error Detective** — catches PHP warnings, deprecations and fatal errors, groups identical errors into one row (a hundred thousand repeats is one line, not a flooded log), and attributes each one to the **plugin, theme or core** it comes from.
 * **Change Detective** — records every plugin/theme/core install, update, activation and switch, changes to important options, and takes a daily environment snapshot so even manual FTP changes and host-side PHP upgrades are noticed.
 * **Timeline** — errors and changes on one axis. The debut of an error right after an update stops being a mystery.
 * **Investigation Mode** — name the problem ("slow", "white screen", "broke after an update") and get the most probable cause, its evidence, a confidence level, and a safe test to confirm it.
@@ -28,14 +28,14 @@ Detective is a suite of local detectors. Each can be turned on or off in setting
 
 * **Error Detective** — PHP fatal errors, warnings and deprecation notices, database (SQL) errors, and failed e-mail sends (`wp_mail`). Identical errors are grouped into one row and attributed to the plugin, theme or core responsible.
 * **Change Detective** — every plugin/theme/core install, update, activation, deactivation, switch or removal; direct edits to theme files; the WordPress, PHP and database versions; changes to important options and constants; and a daily environment snapshot so even manual FTP changes and host-side upgrades are caught.
-* **JavaScript Detective** — real front-end JavaScript errors happening in your visitors' browsers (opt-in), attributed to the responsible script, so a broken block editor or checkout script does not stay invisible.
-* **Performance Detective** — slow front-end requests, slow database queries, the same query run many times on one page (duplicated queries), and requests that use too much memory.
+* **JavaScript Detective** — real front-end JavaScript errors happening in your visitors' browsers, attributed to the script they come from, so a broken block editor or checkout script does not stay invisible. The report goes to your own site, nowhere else, and the detector can be switched off in settings like every other.
+* **Performance Detective** — slow front-end requests (with the slowest pages listed) and requests that use too much memory. Slow and duplicated database queries are measured when you run a supervised test of a page, not on every visit.
 * **Database Detective** — crashed or corrupt database tables (via CHECK TABLE), tables that are very large or grew unusually fast since yesterday, and orphaned data (e.g. postmeta whose post was deleted). Detection only — it never modifies your database.
-* **Mail Detective** — outgoing e-mails that fail to send, so a broken SMTP setup or a mail plugin regression surfaces before customers report missing receipts.
-* **WooCommerce Detective** — checkout and payment-gateway errors, failed orders, failed WooCommerce webhooks, outdated WooCommerce template overrides in your theme, and stock inconsistencies. No customer personal data is stored.
+* **Mail Detective** — outgoing e-mails that fail to send, so a broken SMTP setup or a mail plugin regression surfaces before customers report missing receipts. A mistyped recipient address is noted as information, not as a fault.
+* **WooCommerce Detective** — orders that end as failed, with the payment method they failed on. PHP errors and JavaScript errors in the checkout, failed e-mails and failed background jobs (Action Scheduler) are caught by the detectives above and below. The home, shop, cart, checkout and account pages are loaded regularly to see that they answer. No customer personal data is stored.
 * **Cron Detective** — WP-cron overdue or stalled (scheduled tasks not running), Action Scheduler failed actions and past-due backlog, and individual scheduled jobs caught throwing errors on a supervised test run.
-* **Health Detective** — PHP errors being shown to visitors in production (leaking paths), a broken WP-cron configuration, an object cache drop-in whose backend (Redis/Memcached) is unreachable, a PHP version at or near end-of-life, autoloaded options that have grown too large, and scheduled posts that missed their publish time.
-* **HTTP Detective** — broken internal links (404s reached from your own pages), critical pages down (home/shop/cart/checkout/account returning a 5xx, timing out, or rendering blank), redirect loops on those pages, mixed content (an https page loading http:// resources), and outbound HTTP calls from your site that are slow, failing or being rejected.
+* **Health Detective** — PHP errors being shown to visitors in production (leaking paths), a broken WP-cron configuration, an object cache drop-in that does not answer or is installed but not in use, a PHP version at or near end-of-life, autoloaded options that have grown too large, and scheduled posts that missed their publish time.
+* **HTTP Detective** — broken internal links (404s reached from your own pages), critical pages down (home/shop/cart/checkout/account returning a 5xx, not answering, or rendering blank; loaded hourly in the background and reported only when two attempts a minute apart both fail), redirect loops on those pages, mixed content (an https page loading http:// resources), and outbound HTTP calls from your site that fail (no answer, or a server error).
 * **Abuse Detective** — sudden spikes in pending comments (spam floods) and in new user registrations (bot signups). Detection only.
 
 Beyond the detectors:
@@ -58,7 +58,7 @@ Detective is complete and free on its own — everything above runs locally, wit
 * **Longer history** — up to 90 days on-site and 13 months on the platform.
 * **White-label** for agencies: your own brand on the plugin and the reports.
 
-Ravnsight has a free plan too (one site, no card) for standalone outside-in monitoring. The plugin-to-Ravnsight connection above — your inside-WordPress errors flowing into Ravnsight, and the remote actions — is a Pro feature; a free Ravnsight account does not connect to the plugin. Details and pricing: https://ravnsight.com
+Ravnsight has a free plan too (one site, no card) for standalone outside-in monitoring. The plugin-to-Ravnsight connection above — your inside-WordPress errors flowing into Ravnsight, and the remote actions — is a Pro feature; a free Ravnsight account does not connect to the plugin. Prices: https://ravnsight.com/pricing?utm_source=wordpress.org&utm_medium=readme — what the plugin and the connection do, with screenshots: https://ravnsight.com/plugins/ravnsight-detective?utm_source=wordpress.org&utm_medium=readme
 
 = Privacy =
 
@@ -83,11 +83,11 @@ Open the Timeline: your errors and every plugin/theme/core update, activation an
 
 = Does it work with WooCommerce? =
 
-Yes. WooCommerce Detective surfaces checkout and payment-gateway errors, failed orders, failed WooCommerce webhooks, outdated template overrides in your theme, and stock inconsistencies — so a broken checkout does not stay invisible while the homepage still loads. No customer personal data is stored.
+Yes. Orders that end as failed are recorded with the payment method they failed on, PHP and JavaScript errors in the checkout are caught like everywhere else on the site, and the shop, cart, checkout and account pages are loaded regularly to see that they answer — so a broken checkout does not stay invisible while the homepage still loads. No customer personal data is stored.
 
 = Can it monitor my site from the outside, or alert me when it goes down? =
 
-The free plugin works locally, inside WordPress. Connect it to Ravnsight (Pro) to add outside-in monitoring: uptime/SSL/domain/DNS/API checks from multiple countries (a failure is confirmed from a second location in another country before it alerts you), alerts by e-mail, SMS, Slack, Teams, Telegram or webhook, synthetic checkout flows in a real browser, and — the point — your outages lined up with the internal changes and errors that explain them.
+The free plugin works locally, inside WordPress. Connect it to Ravnsight (Pro) to add outside-in monitoring: uptime/SSL/domain/DNS/API checks from multiple countries (a failure is confirmed from a second location in another country before it alerts you), alerts by e-mail, SMS, Slack, Teams, Telegram or webhook, synthetic checkout flows in a real browser, and — the point — your outages lined up with the internal changes and errors that explain them. You can see what a check from outside finds on your own site, without an account: https://ravnsight.com/website-test?utm_source=wordpress.org&utm_medium=readme
 
 = Does this plugin send any data anywhere? =
 
@@ -99,7 +99,11 @@ The error handler only does work when an error actually occurs, and repeated ide
 
 = How long is history kept? =
 
-Up to 7 days locally (configurable), pruned daily. Connect to Ravnsight (Pro) to keep up to 90 days of history on-site, plus 13 months on the platform with uptime and incident history.
+14 days locally by default (configurable up to 90), pruned daily. Connect to Ravnsight (Pro) to keep up to 90 days of history on-site, plus 13 months on the platform with uptime and incident history.
+
+= What does it cost? =
+
+The plugin is free, and everything described under "What Detective checks for" works without an account. Ravnsight Pro, which adds the monitoring from outside and the connection between the two, costs 9 euro or 10 US dollars a month for up to three sites, less when paid yearly. A new Ravnsight account gets everything in Pro for 14 days without a card, and continues on the free plan after that. The current prices are at https://ravnsight.com/pricing?utm_source=wordpress.org&utm_medium=readme
 
 = Can it fix the errors it finds? =
 
@@ -107,12 +111,17 @@ No, by design. Detective observes, groups and attributes — it never changes yo
 
 == External Services ==
 
-This plugin can connect to one external service, and only on your explicit action:
+This plugin can connect to one external service, in two cases, and only on your explicit action:
 
 **Ravnsight resolution learning** (https://ravnsight.com) — when you mark a recorded issue as resolved and tick "share this outcome" (or enable outcome sharing in the settings), the plugin sends a single, anonymized *resolution outcome* to `https://ravnsight.com/api/v1/telemetry/resolution`. This helps improve how errors are diagnosed and attributed for all users.
 
 * **What is sent:** the error's *type* and severity (for example a PHP fatal or a deprecation — the category, never the error message text), the diagnosis confidence level, which plugin/theme/core was suspected versus the one that actually resolved it and its version (for example "woocommerce 3.2.1"), the fix type (deactivated / updated / rolled back / a config change / other), and the outcome (resolved / wrong track). This is what lets shared outcomes improve diagnosis — the error *category* plus the component and version, not the raw message. It does NOT include your site URL, domain, account, IP, any user data, or the raw error messages.
 * **When:** only at the moment you explicitly share a resolved issue. Never automatically, never in the background.
+**A voluntary answer when you deactivate the plugin** (https://ravnsight.com) — when you deactivate the plugin on the Plugins screen, a box asks why. It is optional.
+
+* **What is sent:** only if you press "Send and deactivate": the answer you chose (one of five fixed choices), the comment you wrote if any, and the version numbers of the plugin and of WordPress, to `https://ravnsight.com/api/v1/telemetry/deactivation`. No site address, no user name, no e-mail address; the service does not store your IP address.
+* **When:** only at the moment you press "Send and deactivate". "Skip and deactivate" and "Cancel" send nothing. The plugin is deactivated either way, after at most a few seconds.
+
 * **Nothing else is transmitted** by the free plugin.
 
 Service terms and privacy policy: https://ravnsight.com/privacy
@@ -126,6 +135,40 @@ Service terms and privacy policy: https://ravnsight.com/privacy
 5. Connect to Ravnsight (Pro) — add outside-in uptime monitoring and alerts, lined up with the internal change or error that explains an outage.
 
 == Changelog ==
+
+= 1.3.2 =
+A reliability release after a review of the whole plugin.
+
+Fewer false alarms:
+* The home, shop, cart, checkout and account pages are loaded in the background once an hour, and a page is reported as down only when two attempts a minute apart both fail. They used to be loaded at the end of a logged-in user's page view, where one slow answer from the site's own server was enough for a "critical page down".
+* An outgoing request that does not wait for an answer (an asynchronous webhook or tracker) is no longer reported as "failed: HTTP 0".
+* Overdue WP-cron tasks are reported when a second check still finds them, not on the first visit to a quiet site.
+* A WP-cron that is run by the server through WP-CLI is recognised as running.
+* An object cache drop-in that is installed but switched off is shown as information, not as a backend that does not respond.
+* A mail refused for a mistyped recipient address is information, not a critical mail failure, and the address is not stored.
+
+Things that were missed:
+* Slow page loads and high memory use were never stored, because they were recorded after the last write of the request. They are now.
+* JavaScript errors from logged-in visitors (administrators, customers, members) were refused and never stored.
+* Addresses with å, ä, ö or any percent-encoded character were stored without those characters, so the link back to the page was wrong and a broken link to such a page was never confirmed.
+* Two broken links that differ only in a number (/blog/2023/… and /blog/2024/…) shared one row that kept pointing at the first of them. Each broken link has its own row. Existing rows start over.
+* A fatal error was counted twice when the early-fatal handler is installed.
+* Errors under the @ operator are recognised at any error-reporting level. A site with error reporting switched off in wp-config.php now gets its warnings recorded.
+* With WP-cron not running at all, old rows were never pruned and nothing was ever resolved automatically. An administrator's visit to wp-admin now carries that work.
+
+Lighter on the site:
+* One PHP notice on a page no longer makes the plugin read the header of every installed plugin. The daily database checks run in the background, not at the end of a visitor's page view, and look at this site's tables only.
+
+Safer:
+* Deleting the free plugin after switching to Pro (or the other way round) removes nothing while the other edition is installed.
+* With "delete all data" switched on, deleting the plugin now also removes its temporary settings, and on a multisite network the data of every site.
+* On a multisite network the plugin is for network administrators.
+* The subject of a failed e-mail stays on your site.
+* Out-of-memory errors keep their numbers ("Allowed memory size of … bytes"); they were masked as if they were phone numbers.
+
+New:
+* When you deactivate the plugin, an optional box asks why. Nothing is sent unless you press "Send and deactivate"; what is sent is described under External Services.
+* The Ravnsight Pro page says that a new Ravnsight account gets 14 days of Pro without a card.
 
 = 1.3.1 =
 * Fixes a race in the database upgrade: the first page load after an update also spawns WP-Cron, and when both ran the schema upgrade at once the second one logged "Duplicate column name" as critical database errors blamed on Detective itself. The upgrade now runs in exactly one request; the other waits for it. If your timeline shows those rows from the 1.3.0 update, mark them resolved — the schema itself was always correct.

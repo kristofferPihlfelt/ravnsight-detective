@@ -65,6 +65,8 @@ final class Plugin {
 		\Ravnsight\Detective\Support\UpdateLog::boot();
 
 		if ( is_admin() ) {
+			// Keep an installed fatal-error drop-in in step with this version.
+			add_action( 'admin_init', array( \Ravnsight\Detective\Modules\ErrorDetective\Dropin::class, 'refresh_if_outdated' ) );
 			new \Ravnsight\Detective\Admin\Admin();
 			// Isolation testing (bisect + test-without-theme) is a free tool.
 			new \Ravnsight\Detective\Isolation\Session();
@@ -78,6 +80,7 @@ final class Plugin {
 			new \Ravnsight\Detective\Admin\DebugLog();
 			
 		}
+		
 
 		// Count isolated FRONT-END pageviews so the isolation verdict knows whether
 		// the owner actually reproduced — a "gone" is meaningless if the site was
@@ -99,11 +102,54 @@ final class Plugin {
 		if ( ! wp_next_scheduled( 'ravndet_daily' ) ) {
 			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'ravndet_daily' );
 		}
+		// When WP-cron does not run at all (the very site the plugin warns about),
+		// none of the above ever ran: the table was never pruned and nothing was ever
+		// resolved. An administrator's request then carries the daily work, at most
+		// once a day.
+		add_action( 'ravndet_daily', array( self::class, 'stamp_daily' ), 1 );
+		if ( is_admin() && ! wp_doing_cron() && ! wp_doing_ajax() ) {
+			add_action( 'admin_init', array( self::class, 'daily_without_cron' ), 99 );
+		}
 		// Hourly: verify broken-link candidates in their referring page (≤ 10 per run)
 		// — a link is only ever shown as broken once it has been found on the page.
 		add_action( 'ravndet_hourly', array( \Ravnsight\Detective\Modules\HttpDetective\LinkVerifier::class, 'run' ) );
 		if ( ! wp_next_scheduled( 'ravndet_hourly' ) ) {
 			wp_schedule_event( time() + 10 * MINUTE_IN_SECONDS, 'hourly', 'ravndet_hourly' );
 		}
+	}
+
+	/** The daily event may be this late before an administrator's request carries it. */
+	const DAILY_OVERDUE = 36 * HOUR_IN_SECONDS;
+
+	/** Remember that the daily work ran. */
+	public static function stamp_daily() {
+		update_option( 'ravndet_last_daily', time(), false );
+	}
+
+	/**
+	 * Whether the daily work is so late that WP-cron cannot be relied on. Pure.
+	 *
+	 * @param int $last_ran Unix time of the last daily run (0 = never recorded).
+	 * @param int $now      Current time.
+	 * @return bool
+	 */
+	public static function daily_is_overdue( $last_ran, $now ) {
+		return (int) $last_ran > 0 && (int) $now - (int) $last_ran > self::DAILY_OVERDUE;
+	}
+
+	/** Run the daily work from an administrator's request when WP-cron has not. */
+	public static function daily_without_cron() {
+		$last = (int) get_option( 'ravndet_last_daily', 0 );
+		if ( 0 === $last ) {
+			self::stamp_daily(); // first sight: start the clock, cron may be fine.
+
+			return;
+		}
+		if ( ! self::daily_is_overdue( $last, time() ) || ! current_user_can( ravndet_cap() ) ) {
+			return;
+		}
+		self::stamp_daily();
+		do_action( 'ravndet_daily' );
+		do_action( 'ravndet_hourly' );
 	}
 }

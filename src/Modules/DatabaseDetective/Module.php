@@ -37,10 +37,27 @@ final class Module implements ModuleInterface {
 	}
 
 	public function boot() {
+		// These checks are heavy (CHECK TABLE on every table, a join over all of
+		// postmeta): they run from the daily cron event, never on a visitor's page
+		// load. They used to run on whichever request came first after the interval,
+		// an anonymous visitor's included.
+		add_action( 'ravndet_daily', array( $this, 'check' ), 20 );
 		if ( wp_doing_cron() ) {
 			return;
 		}
-		add_action( 'shutdown', array( $this, 'check' ), 97 );
+		// When WP-cron does not run at all, an administrator's request in wp-admin
+		// carries them instead (still at most once a day).
+		if ( is_admin() ) {
+			add_action( 'shutdown', array( $this, 'check_from_admin' ), 97 );
+		}
+	}
+
+	/** Fallback carrier: only for someone who may use the plugin, and never over AJAX. */
+	public function check_from_admin() {
+		if ( wp_doing_ajax() || ! current_user_can( ravndet_cap() ) ) {
+			return;
+		}
+		$this->check();
 	}
 
 	/** Throttled daily; each check fails safe (records nothing if it can't tell). */
@@ -63,9 +80,10 @@ final class Module implements ModuleInterface {
 		global $wpdb;
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- diagnostic, throttled daily.
 		$myisam = $wpdb->get_col( $wpdb->prepare(
-			'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND ENGINE = %s LIMIT 200',
+			'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND ENGINE = %s AND TABLE_NAME LIKE %s LIMIT 200',
 			DB_NAME,
-			'MyISAM'
+			'MyISAM',
+			$wpdb->esc_like( $wpdb->prefix ) . '%' // this site's tables, not a neighbour's in the same database
 		) );
 		if ( empty( $myisam ) ) {
 			return;
@@ -110,8 +128,9 @@ final class Module implements ModuleInterface {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- diagnostic, throttled daily.
 		$rows = $wpdb->get_results( $wpdb->prepare(
 			'SELECT TABLE_NAME AS name, (DATA_LENGTH + INDEX_LENGTH) AS bytes
-			 FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s',
-			DB_NAME
+			 FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME LIKE %s',
+			DB_NAME,
+			$wpdb->esc_like( $wpdb->prefix ) . '%'
 		) );
 		// phpcs:enable
 		if ( empty( $rows ) ) {

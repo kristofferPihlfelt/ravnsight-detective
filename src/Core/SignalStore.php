@@ -36,6 +36,9 @@ final class SignalStore {
 	/** @var bool Whether the shutdown flush is registered. */
 	private static $flush_registered = false;
 
+	/** @var bool Whether the flush after WordPress' own shutdown action is registered. */
+	private static $late_flush_registered = false;
+
 	/** @var array<string, true> Critical fingerprints already written immediately THIS request (so repeats coalesce). */
 	private static $critical_seen = array();
 
@@ -147,6 +150,14 @@ final class SignalStore {
 			if ( function_exists( 'add_action' ) ) {
 				add_action( 'shutdown', array( __CLASS__, 'flush' ), PHP_INT_MAX );
 			}
+		}
+		// WordPress registers its `shutdown` action before any plugin loads, so it has
+		// already run (and flushed) when a plugin's own shutdown function records
+		// something: the slow-request and memory checks, and database errors gathered
+		// at the end. Those rows were never written. Flush once more, last.
+		if ( ! self::$late_flush_registered && function_exists( 'did_action' ) && did_action( 'shutdown' ) ) {
+			self::$late_flush_registered = true;
+			register_shutdown_function( array( __CLASS__, 'flush' ) );
 		}
 	}
 

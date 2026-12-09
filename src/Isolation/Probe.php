@@ -176,7 +176,7 @@ final class Probe {
 	 */
 	public function run_probe() {
 		check_admin_referer( 'ravndet_admin' );
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! \Ravnsight\Detective\Isolation\Session::user_may() ) {
 			wp_die( esc_html__( 'You are not allowed to do that.', 'ravnsight-detective' ) );
 		}
 
@@ -257,7 +257,7 @@ final class Probe {
 	 */
 	public function cron_testrun() {
 		check_admin_referer( 'ravndet_admin' );
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! \Ravnsight\Detective\Isolation\Session::user_may() ) {
 			wp_die( esc_html__( 'You are not allowed to do that.', 'ravnsight-detective' ) );
 		}
 

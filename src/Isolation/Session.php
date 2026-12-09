@@ -23,6 +23,18 @@ final class Session {
 	/**
 	 * Hook admin actions.
 	 */
+	/**
+	 * Who may start or steer an isolation session. The invariant is unchanged: a
+	 * logged-in user with manage_options (deliberately NOT the filterable plugin
+	 * capability, which must never be able to lower this). On a multisite network the
+	 * loader is a file shared by every site, so it also takes network rights there.
+	 *
+	 * @return bool
+	 */
+	public static function user_may() {
+		return current_user_can( 'manage_options' ) && ( ! is_multisite() || current_user_can( 'manage_network_options' ) );
+	}
+
 	public function __construct() {
 		add_action( 'admin_post_ravndet_isolation_start', array( $this, 'start' ) );
 		add_action( 'admin_post_ravndet_isolation_loader', array( $this, 'loader_action' ) );
@@ -60,7 +72,9 @@ final class Session {
 			'ravnsight-detective',
 			__( 'Testing tools', 'ravnsight-detective' ),
 			__( 'Testing tools', 'ravnsight-detective' ),
-			'manage_options',
+			// The same people who may start a session (can()). On a network a site
+			// administrator used to get the menu and the page, and no way to use it.
+			is_multisite() ? 'manage_network_options' : 'manage_options',
 			'ravnsight-detective-isolation',
 			array( $this, 'render_page' )
 		);
@@ -224,7 +238,7 @@ final class Session {
 	 */
 	public function loader_action() {
 		check_admin_referer( 'ravndet_admin' );
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! \Ravnsight\Detective\Isolation\Session::user_may() ) {
 			wp_die( esc_html__( 'You are not allowed to do that.', 'ravnsight-detective' ) );
 		}
 
@@ -259,7 +273,7 @@ final class Session {
 	 */
 	public function start() {
 		check_admin_referer( 'ravndet_admin' );
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! \Ravnsight\Detective\Isolation\Session::user_may() ) {
 			wp_die( esc_html__( 'You are not allowed to do that.', 'ravnsight-detective' ) );
 		}
 
@@ -365,7 +379,7 @@ final class Session {
 	 */
 	public function confirm() {
 		check_admin_referer( 'ravndet_isolation_confirm' );
-		if ( ! current_user_can( 'manage_options' ) || ! self::active() ) {
+		if ( ! \Ravnsight\Detective\Isolation\Session::user_may() || ! self::active() ) {
 			wp_die( esc_html__( 'You are not allowed to do that.', 'ravnsight-detective' ) );
 		}
 
@@ -500,7 +514,7 @@ final class Session {
 	 */
 	private function guard_action() {
 		check_admin_referer( 'ravndet_admin' );
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! \Ravnsight\Detective\Isolation\Session::user_may() ) {
 			wp_die( esc_html__( 'You are not allowed to do that.', 'ravnsight-detective' ) );
 		}
 		if ( 'installed' !== self::loader_status() ) {

@@ -40,8 +40,31 @@ final class LinkVerifier {
 		if ( '' === $html || '' === $target_path || '/' === $target_path ) {
 			return false;
 		}
+		// The page may write the path percent-encoded (/tj%C3%A4nster/) or as text
+		// (/tjänster/): look for both.
+		$forms = array_unique( array( $target_path, rawurldecode( $target_path ) ) );
+		foreach ( $forms as $form ) {
+			if ( self::html_has_path( $html, (string) $form, $home ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether the HTML references one exact form of a path.
+	 *
+	 * @param string $html        Page HTML.
+	 * @param string $target_path Path to look for.
+	 * @param string $home        Site address ('' = any origin).
+	 * @return bool
+	 */
+	private static function html_has_path( $html, $target_path, $home ) {
 		$path_re = preg_quote( $target_path, '#' );
-		$origin  = '' !== $home ? '(?:' . preg_quote( rtrim( (string) $home, '/' ), '#' ) . ')?' : '(?:https?://[^/"\'\s]+)?';
+		// An absolute link names the ORIGIN, then the full path (which already holds a
+		// subdirectory install's folder).
+		$origin  = '' !== $home ? '(?:' . preg_quote( self::origin( (string) $home ), '#' ) . ')?' : '(?:https?://[^/"\'\s]+)?';
 		// Attribute values and CSS url(): ="…target…" | ='…target…' | url(…target…) |
 		// srcset entries "…target 2x,". Trailing slash is optional both ways.
 		$path_opt = rtrim( $path_re, '/' ) . '/?';
@@ -50,6 +73,34 @@ final class LinkVerifier {
 			. '|["\'\s,]' . $origin . $path_opt . '(?:\?[^"\'\s,]*)?\s+\d+(?:w|x)\b#i';
 
 		return 1 === preg_match( $re, html_entity_decode( $html, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+	}
+
+	/**
+	 * Scheme, host and port of an address, without its path.
+	 *
+	 * @param string $home Site address.
+	 * @return string
+	 */
+	public static function origin( $home ) {
+		$p = parse_url( (string) $home ); // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- pure helper, also used without WordPress.
+		if ( ! is_array( $p ) || empty( $p['host'] ) ) {
+			return rtrim( (string) $home, '/' );
+		}
+
+		return ( $p['scheme'] ?? 'https' ) . '://' . $p['host'] . ( isset( $p['port'] ) ? ':' . $p['port'] : '' );
+	}
+
+	/**
+	 * The address of a stored path. Stored paths come from REQUEST_URI and already
+	 * hold a subdirectory install's folder, so they go on the origin, not on
+	 * home_url() (which would repeat the folder: /blog/blog/…).
+	 *
+	 * @param string $path Stored path.
+	 * @param string $home Site address.
+	 * @return string
+	 */
+	public static function url_for( $path, $home ) {
+		return self::origin( $home ) . '/' . ltrim( (string) $path, '/' );
 	}
 
 	/**
@@ -161,7 +212,7 @@ final class LinkVerifier {
 			'sslverify'   => apply_filters( 'ravndet_sslverify', true ),
 			'headers'     => array( 'X-Ravnsight-Probe' => '1', 'Cache-Control' => 'no-cache', 'Sec-Fetch-Dest' => 'empty' ),
 		);
-		$page = wp_remote_get( home_url( $from_path ), $args );
+		$page = wp_remote_get( self::url_for( $from_path, home_url() ), $args );
 		if ( is_wp_error( $page ) ) {
 			return 'unknown';
 		}
@@ -173,10 +224,10 @@ final class LinkVerifier {
 			return 'not_in_page';
 		}
 
-		$head = wp_remote_head( home_url( $target_path ), $args );
+		$head = wp_remote_head( self::url_for( $target_path, home_url() ), $args );
 		$tcode = is_wp_error( $head ) ? 0 : (int) wp_remote_retrieve_response_code( $head );
 		if ( 0 === $tcode || 405 === $tcode || 403 === $tcode ) {
-			$get   = wp_remote_get( home_url( $target_path ), $args );
+			$get   = wp_remote_get( self::url_for( $target_path, home_url() ), $args );
 			$tcode = is_wp_error( $get ) ? 0 : (int) wp_remote_retrieve_response_code( $get );
 		}
 		if ( 0 === $tcode ) {

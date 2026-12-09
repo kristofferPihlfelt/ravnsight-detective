@@ -17,9 +17,13 @@ if ( ! function_exists( 'ravndet_cap' ) ) {
 		/**
 		 * Filter the capability required to use Ravnsight Detective.
 		 *
-		 * @param string $capability Default 'manage_options'.
+		 * @param string $capability Default 'manage_options'; 'manage_network_options' on multisite.
 		 */
-		return apply_filters( 'ravndet_capability', 'manage_options' );
+		// On a multisite network the plugin reads the network's shared debug log,
+		// installs files in the shared wp-content and (Pro) updates network plugins
+		// and backs up the database: that is the network administrator's business,
+		// not a single site's.
+		return apply_filters( 'ravndet_capability', is_multisite() ? 'manage_network_options' : 'manage_options' );
 	}
 }
 

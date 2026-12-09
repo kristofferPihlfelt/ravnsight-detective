@@ -34,7 +34,10 @@ final class Redactor {
 		// numbers: shield them from the digit-run rules, restore them afterwards.
 		$kept = array();
 		$text = (string) preg_replace_callback(
-			'/\b\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?(?:\s*\(\d{1,4} (?:days?|dagar|hours?|timmar)\))?/u',
+			// …and neither is a byte count: "Allowed memory size of 268435456 bytes
+			// exhausted (tried to allocate 20480 bytes)" lost both of its numbers to the
+			// phone rule, which are the whole point of that message.
+			'/\b\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?(?:\s*\(\d{1,4} (?:days?|dagar|hours?|timmar)\))?|\b\d{1,20}(?= bytes\b)/u',
 			static function ( $m ) use ( &$kept ) {
 				$kept[] = $m[0];
 				return "\x1E" . ( count( $kept ) - 1 ) . "\x1E";

@@ -23,6 +23,8 @@ final class Admin {
 		// registered from their own files) has been added.
 		add_action( 'admin_menu', array( $this, 'order_menu' ), 999 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'assets' ) );
+		// A voluntary "why?" when the free plugin is switched off. Sends nothing unless asked to.
+		new DeactivationSurvey();
 		add_action( 'admin_post_ravndet_save_settings', array( $this, 'save_settings' ) );
 		add_action( 'admin_post_ravndet_dropin', array( $this, 'dropin_action' ) );
 		add_action( 'admin_init', array( '\\Ravnsight\\Detective\\Admin\\Health', 'capture_runtime' ) );
@@ -96,30 +98,34 @@ final class Admin {
 	}
 
 	/**
+	 * Whether an admin page hook is one of the plugin's own screens. Pure.
+	 *
+	 * The hook of a submenu page starts with the MENU TITLE ("ravnsight_page_…", or
+	 * a partner's name under white label), so only the page slug at its end can be
+	 * trusted. The backup page's slug is `ravnsight-backups`: it does not hold
+	 * "ravnsight-detective", and for that reason it got neither the stylesheet nor
+	 * its script, and its buttons did nothing.
+	 *
+	 * @param string $hook Current admin page hook.
+	 * @return bool
+	 */
+	public static function is_own_screen( $hook ) {
+		return 1 === preg_match( '/(^toplevel|_)page_ravnsight-(detective|backups)/', (string) $hook );
+	}
+
+	/**
 	 * Styles on our own screens only.
 	 *
 	 * @param string $hook Current admin page hook.
 	 */
 	public function assets( $hook ) {
-		if ( ! str_contains( (string) $hook, 'ravnsight-detective' ) ) {
+		if ( ! self::is_own_screen( $hook ) ) {
 			return;
 		}
 		$file = RAVNDET_PATH . 'assets/css/admin.css';
 		wp_enqueue_style( 'ravndet-admin', RAVNDET_URL . 'assets/css/admin.css', array(), RAVNDET_VERSION . '-' . (string) filemtime( $file ) );
 
 		// Page scripts, enqueued (never inline <script>). Only on their own screens.
-		if ( str_contains( (string) $hook, 'backups' ) ) {
-			$js = RAVNDET_PATH . 'assets/js/admin-backups.js';
-			wp_enqueue_script( 'ravndet-backups', RAVNDET_URL . 'assets/js/admin-backups.js', array(), RAVNDET_VERSION . '-' . (string) filemtime( $js ), true );
-			wp_localize_script( 'ravndet-backups', 'ravndetBackups', array(
-				'nonce'          => wp_create_nonce( 'ravndet_backup' ),
-				'ajax'           => admin_url( 'admin-ajax.php' ),
-				'backingUp'      => __( 'Backing up…', 'ravnsight-detective' ),
-				'rollingBack'    => __( 'Rolling back…', 'ravnsight-detective' ),
-				'restoring'      => __( 'Restoring…', 'ravnsight-detective' ),
-				'restoreConfirm' => __( 'Restore this backup over the current site? A restore point is taken first.', 'ravnsight-detective' ),
-			) );
-		}
 		if ( str_contains( (string) $hook, 'timeline' ) ) {
 			// Deep links from Investigation evidence: open + scroll to #sig-<id>.
 			$js = RAVNDET_PATH . 'assets/js/admin-timeline.js';
@@ -280,6 +286,10 @@ final class Admin {
 			wp_die( esc_html__( 'You are not allowed to do that.', 'ravnsight-detective' ) );
 		}
 		\Ravnsight\Detective\Core\Schedule::flush();
+		// The critical pages are loaded from WP-cron, so ask for a run instead of fetching here.
+		if ( ! wp_next_scheduled( \Ravnsight\Detective\Modules\HttpDetective\PageProbe::NOW_HOOK ) ) {
+			wp_schedule_single_event( time(), \Ravnsight\Detective\Modules\HttpDetective\PageProbe::NOW_HOOK );
+		}
 		$resolved = (int) \Ravnsight\Detective\Core\SignalStore::detect_resolved();
 		wp_safe_redirect( add_query_arg( array( 'ravndet_notice' => 'rechecked', 'n' => $resolved ), ravndet_url( 'dashboard' ) ) );
 		exit;

@@ -129,8 +129,13 @@ final class MessageTranslator {
 				return array( array( '#^PHP errors are being shown to visitors \(WP_DEBUG_DISPLAY / display_errors is on in production\)\. This leaks file paths and looks broken\.$#', __( 'PHP errors are being shown to visitors (WP_DEBUG_DISPLAY / display_errors is on in production). This leaks file paths and looks broken.', 'ravnsight-detective' ) ) );
 			case 'config.wp_cron_broken':
 				return array( array( '#^DISABLE_WP_CRON is set, but no scheduled run has been seen recently — if no real system cron is configured, scheduled posts, e-mails and background jobs never run\.$#', __( 'DISABLE_WP_CRON is set, but no scheduled run has been seen recently — if no real system cron is configured, scheduled posts, e-mails and background jobs never run.', 'ravnsight-detective' ) ) );
+			case 'error.mail_failed':
+				return array( array( '#^A mail was not sent: the recipient address is not valid\.$#', __( 'A mail was not sent: the recipient address is not valid.', 'ravnsight-detective' ) ) );
 			case 'config.object_cache_down':
-				return array( array( '#^A persistent object cache \(object-cache\.php\) is installed but its backend is not responding — the site falls back to the database on every request, or errors\.$#', __( 'A persistent object cache (object-cache.php) is installed but its backend is not responding — the site falls back to the database on every request, or errors.', 'ravnsight-detective' ) ) );
+				return array(
+					array( '#^A persistent object cache \(object-cache\.php\) is installed but its backend is not responding — the site falls back to the database on every request, or errors\.$#', __( 'A persistent object cache (object-cache.php) is installed but its backend is not responding — the site falls back to the database on every request, or errors.', 'ravnsight-detective' ) ),
+					array( '#^An object cache drop-in \(object-cache\.php\) is installed but not in use\. If the object cache was switched off on purpose in a cache plugin this is fine; if it should be on, its backend \(Redis/Memcached\) is not connected\.$#', __( 'An object cache drop-in (object-cache.php) is installed but not in use. If the object cache was switched off on purpose in a cache plugin this is fine; if it should be on, its backend (Redis/Memcached) is not connected.', 'ravnsight-detective' ) ),
+				);
 			case 'config.php_eol':
 				return array(
 					/* translators: 1: PHP branch, 2: date */

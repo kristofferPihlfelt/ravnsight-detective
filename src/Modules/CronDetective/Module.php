@@ -33,10 +33,30 @@ final class Module implements ModuleInterface {
 	}
 
 	/**
+	 * Whether overdue tasks were already seen by an earlier check. Pure.
+	 *
+	 * @param int $first_seen When overdue tasks were first seen (0 = not before).
+	 * @param int $now        Current time.
+	 * @return bool
+	 */
+	public static function overdue_is_confirmed( $first_seen, $now ) {
+		return (int) $first_seen > 0 && (int) $now - (int) $first_seen >= self::CHECK_INTERVAL;
+	}
+
+	/** Remember that a scheduled event ran just now. */
+	public static function stamp_cron_ran() {
+		update_option( 'ravndet_last_cron', time(), false );
+	}
+
+	/**
 	 * Hook up.
 	 */
 	public function boot() {
-		// Track that cron actually ran — WordPress itself keeps no record.
+		// Track that cron actually ran — WordPress itself keeps no record. Stamped from
+		// our own hourly event too: `wp cron event run` (a common system-cron setup)
+		// sets DOING_CRON only when it runs the events, long after this boot, so the
+		// check below never saw it and a healthy site was told its cron does not run.
+		add_action( 'ravndet_hourly', array( self::class, 'stamp_cron_ran' ), 1 );
 		if ( wp_doing_cron() ) {
 			add_action( 'init', static function () {
 				update_option( 'ravndet_last_cron', time(), false );
@@ -92,6 +112,20 @@ final class Module implements ModuleInterface {
 		}
 
 		if ( 0 === $overdue ) {
+			delete_option( 'ravndet_cron_overdue_seen' );
+
+			return;
+		}
+		// A failed check never alarms on its own. On a quiet site the first visit in
+		// half an hour finds tasks overdue and starts cron in the same breath: that is
+		// WordPress working as designed. Only report when the NEXT check, at least one
+		// check interval later, still finds tasks overdue.
+		$first_seen = (int) get_option( 'ravndet_cron_overdue_seen', 0 );
+		if ( ! self::overdue_is_confirmed( $first_seen, $now ) ) {
+			if ( 0 === $first_seen ) {
+				update_option( 'ravndet_cron_overdue_seen', $now, false );
+			}
+
 			return;
 		}
 

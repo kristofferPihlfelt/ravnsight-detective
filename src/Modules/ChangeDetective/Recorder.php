@@ -47,7 +47,7 @@ final class Recorder {
 
 		if ( 'plugin' === $extra['type'] ) {
 			$before = (array) get_option( \Ravnsight\Detective\Support\UpdateLog::SNAPSHOT_OPTION, array() );
-			foreach ( (array) ( $extra['plugins'] ?? array() ) as $basename ) {
+			foreach ( self::upgraded( $extra, 'plugins', 'plugin' ) as $basename ) {
 				$slug        = strtok( (string) $basename, '/' );
 				$new_version = $this->plugin_version( (string) $basename );
 				$from        = (string) ( $before[ (string) $basename ] ?? '' );
@@ -57,7 +57,7 @@ final class Recorder {
 				}
 			}
 		} elseif ( 'theme' === $extra['type'] ) {
-			foreach ( (array) ( $extra['themes'] ?? array() ) as $slug ) {
+			foreach ( self::upgraded( $extra, 'themes', 'theme' ) as $slug ) {
 				$theme_version = (string) wp_get_theme( (string) $slug )->get( 'Version' );
 				self::record_update( 'change.theme_updated', 'theme', (string) $slug, '', $theme_version, 'upgrader' );
 				SignalStore::note_component_fix( (string) $slug, 'updated', $theme_version );
@@ -65,6 +65,27 @@ final class Recorder {
 		} elseif ( 'core' === $extra['type'] ) {
 			$this->on_core_updated( get_bloginfo( 'version' ) );
 		}
+	}
+
+	/**
+	 * What one upgrader run updated. WordPress names it in two ways: a bulk update
+	 * (the Plugins and Updates screens) passes a list under `plugins` / `themes`,
+	 * a single update (Plugin_Upgrader::upgrade(), used by WP-CLI and by our own
+	 * supervised update) passes one name under `plugin` / `theme`.
+	 *
+	 * @param array  $extra  Hook context from WordPress.
+	 * @param string $many   Key of the list form.
+	 * @param string $single Key of the single form.
+	 * @return string[]
+	 */
+	public static function upgraded( $extra, $many, $single ) {
+		if ( ! empty( $extra[ $many ] ) && is_array( $extra[ $many ] ) ) {
+			return array_values( array_map( 'strval', $extra[ $many ] ) );
+		}
+		if ( ! empty( $extra[ $single ] ) && is_string( $extra[ $single ] ) ) {
+			return array( $extra[ $single ] );
+		}
+		return array();
 	}
 
 	/**

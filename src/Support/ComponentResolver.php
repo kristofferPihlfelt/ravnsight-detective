@@ -128,9 +128,38 @@ final class ComponentResolver {
 		return $theme->exists() ? (string) $theme->get( 'Version' ) : '';
 	}
 
+	/**
+	 * A plugin's version from a stored map keyed by plugin file ("akismet/akismet.php")
+	 * or by folder. '' when the map does not know it. Pure.
+	 *
+	 * @param array<string, mixed> $map  Stored versions.
+	 * @param string               $slug Plugin folder (or single file name without .php).
+	 * @return string
+	 */
+	public static function version_from_map( array $map, $slug ) {
+		if ( isset( $map[ $slug ] ) && is_string( $map[ $slug ] ) ) {
+			return $map[ $slug ];
+		}
+		foreach ( $map as $key => $version ) {
+			$key = (string) $key;
+			if ( 0 === strpos( $key, $slug . '/' ) || $key === $slug . '.php' ) {
+				return is_array( $version ) ? (string) ( $version['version'] ?? $version['Version'] ?? '' ) : (string) $version;
+			}
+		}
+
+		return '';
+	}
+
 	private static function plugin_version( $slug ) {
 		if ( array_key_exists( $slug, self::$plugin_versions ) ) {
 			return self::$plugin_versions[ $slug ];
+		}
+		// On a front-end request the version comes from the stored map (one small
+		// option), never from get_plugins(): that reads the header of every plugin
+		// file on disk, and its cache does not live between requests. One deprecation
+		// notice per page (very common) then cost a full scan on every page view.
+		if ( ! is_admin() && ! wp_doing_cron() && ! ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+			return self::$plugin_versions[ $slug ] = self::version_from_map( (array) get_option( UpdateLog::SNAPSHOT_OPTION, array() ), (string) $slug );
 		}
 		if ( ! function_exists( 'get_plugins' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
